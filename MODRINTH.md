@@ -55,7 +55,7 @@
 1. Install **Fabric Loader** and **Fabric API** for Minecraft 26.4, and drop the mod into your `mods` folder.
 2. Craft TV Blocks (4 black concrete, 4 glass panes, 1 redstone dust makes 2) or take them from the creative menu.
 3. Place a wall of them, facing you.
-4. Be signed in to YouTube in your browser, then right-click the screen and click **Sign in** (or run `/tv signin`). The mod uses that sign-in. Opera GX, Opera, Firefox, Edge, Chrome, Brave and Vivaldi work; pick one with `/tv signin <browser>`.
+4. Be signed in to YouTube in your browser, then right-click the screen and click **Sign in** (or run `/tv signin`). The mod uses that sign-in. If your browser has it locked (Opera, Brave and Vivaldi do while open), the mod closes the browser for a few seconds, the way its X button would, and reopens it with your tabs. Opera GX, Opera, Firefox, Edge, Chrome, Brave and Vivaldi work; pick one with `/tv signin <browser>`.
 5. Pick a video.
 
 ## ⌨️ Commands

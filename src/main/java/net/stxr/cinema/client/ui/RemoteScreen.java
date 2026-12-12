@@ -460,8 +460,14 @@ public final class RemoteScreen extends Screen {
 		Icons.USER.draw(g, mid - 10, y, 20, GOLD);
 		center(g, Component.literal("Sign in to YouTube").withStyle(s -> s.withBold(true)), mid, y + 28, TEXT);
 		if (Login.busy()) {
-			center(g, "Checking your " + Login.nice(Login.browserName()) + " sign-in...", mid, y + 42, MUTED);
-			spinner(g, mid, y + 66, now);
+			String b = Login.nice(Login.browserName());
+			if (Login.phase() == Login.Phase.CLOSING) {
+				center(g, "Closing " + b + " for a moment...", mid, y + 42, MUTED);
+				center(g, "It reopens with your tabs.", mid, y + 52, MUTED);
+			} else {
+				center(g, "Checking your " + b + " sign-in...", mid, y + 42, MUTED);
+			}
+			spinner(g, mid, y + 72, now);
 			return;
 		}
 		String browser = Login.pick();
@@ -470,7 +476,7 @@ public final class RemoteScreen extends Screen {
 			center(g, "(Opera GX, Firefox, Edge, Chrome, Brave or Vivaldi).", mid, y + 52, MUTED);
 		} else {
 			center(g, "Uses the YouTube sign-in from your " + Login.nice(browser) + ".", mid, y + 42, MUTED);
-			center(g, "Your sign-in stays on this PC.", mid, y + 52, MUTED);
+			center(g, closeNote(browser), mid, y + 52, MUTED);
 		}
 		button(g, mx, my, mid - 60, y + 68, 120, "Sign in", true, () -> startSignIn(null));
 		int next = y + 90;
@@ -496,6 +502,21 @@ public final class RemoteScreen extends Screen {
 		}
 		String problem = Login.problem();
 		if (!problem.isEmpty()) message(g, next, next + 34, problem, RED);
+	}
+
+	// asking the browser whether it's open touches its files: once a second is plenty
+	private String noteFor = "";
+	private String note = "";
+	private long noteAt;
+
+	private String closeNote(String browser) {
+		long now = System.currentTimeMillis();
+		if (!browser.equals(noteFor) || now - noteAt > 1000) {
+			noteFor = browser;
+			noteAt = now;
+			note = Login.willClose(browser) ? Login.nice(browser) + " closes for a few seconds and reopens with your tabs." : "Your sign-in stays on this PC.";
+		}
+		return note;
 	}
 
 	private void startSignIn(String browser) {

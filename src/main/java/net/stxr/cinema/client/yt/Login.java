@@ -25,7 +25,7 @@ import net.stxr.cinema.client.Settings;
  */
 public final class Login {
 	/** Where a sign-in is up to, for the remote. */
-	public enum Phase { IDLE, CHECKING }
+	public enum Phase { IDLE, CLOSING, CHECKING }
 
 	private static final boolean DEV = net.fabricmc.loader.api.FabricLoader.getInstance().isDevelopmentEnvironment();
 
@@ -170,7 +170,11 @@ public final class Login {
 	 * can't read it then.
 	 */
 	private static boolean locked() {
-		Browser b = BROWSERS.get(browserName());
+		return locked(browserName());
+	}
+
+	private static boolean locked(String key) {
+		Browser b = BROWSERS.get(key);
 		if (b == null || !Tools.WINDOWS || b.ytDlp().equals("firefox")) return false;
 		String dir = found(b);
 		if (dir == null) return false;
@@ -184,6 +188,11 @@ public final class Login {
 			}
 		}
 		return false;
+	}
+
+	/** Whether Sign in will close this browser for a moment (it's open, holding its sign-in, and there's no copy yet). */
+	public static boolean willClose(String key) {
+		return BrowserClose.canClose(key) && !Files.isRegularFile(jar()) && locked(key);
 	}
 
 	/** The yt-dlp arguments that sign in: from the browser, keeping the copy up to date; only the copy while it's locked. */
@@ -224,18 +233,44 @@ public final class Login {
 		deleteOldWindowProfile();
 		Chat.say(Chat.text("Signing in with your " + nice(which) + " YouTube account...").append(Chat.gray(" (stays on this PC)")));
 		return Tools.ensure().thenApplyAsync(ok -> {
+			Path reopen = null;
 			try {
 				if (ok == null || !ok) {
 					Chat.say(Chat.text("First, the mod needs its video tools. ").append(Chat.button("Install tools", "/tv tools install", "Download ffmpeg, yt-dlp and Deno (about 150 MB)")));
 					return fail("Signing in needs the video tools first.");
 				}
 				if (locked() && !Files.isRegularFile(jar())) {
-					return fail(nice(which) + " locks its sign-in while it's open. Close " + nice(which) + " once, then click Sign in again (you can open it again after).");
+					// the browser is open and holds its sign-in: close it for a moment, as its X button would
+					BrowserClose.Running running = BrowserClose.find(which).orElse(null);
+					if (running == null) {
+						return fail(nice(which) + " locks its sign-in while it's open. Close " + nice(which) + " once, then click Sign in again (you can open it again after).");
+					}
+					phase = Phase.CLOSING;
+					CinemaMod.LOG.info("Closing {} (process {}) to read its sign-in", nice(which), running.main().pid());
+					Chat.say(Chat.text("Closing " + nice(which) + " for a moment to read your sign-in. It reopens with your tabs."));
+					BrowserClose.close(running);
+					long until = System.currentTimeMillis() + 30_000;
+					while (locked() && System.currentTimeMillis() < until) Thread.sleep(250);
+					if (locked()) {
+						return fail(nice(which) + " didn't close. If it asked whether to close its tabs, say yes, or close it yourself, then click Sign in again.");
+					}
+					reopen = running.exe();
+					phase = Phase.CHECKING;
 				}
 				String who = whoAmI();
 				if (who == null) return false; // whoAmI said why
 				return finish(who);
+			} catch (IOException e) {
+				CinemaMod.LOG.warn("Couldn't close the browser", e);
+				return fail("Couldn't close " + nice(which) + ". Close it yourself, then click Sign in again.");
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+				return false;
 			} finally {
+				if (reopen != null) {
+					CinemaMod.LOG.info("Reopening {} with its tabs", nice(which));
+					BrowserClose.reopen(reopen);
+				}
 				phase = Phase.IDLE;
 			}
 		}, YouTube.WORKER);

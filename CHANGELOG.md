@@ -14,6 +14,7 @@
 
 **Your YouTube**
 - Uses the YouTube sign-in from your own browser (Opera GX, Opera, Firefox, Edge, Chrome, Brave or Vivaldi), with a copy for when the browser locks it
+- When the browser has its sign-in locked, Sign in closes it for a few seconds and reopens it with your tabs
 - Sign-in progress and problems show right in the remote
 - Home, Subscriptions, Liked, Watch Later, History and search
 

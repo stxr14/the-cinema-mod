@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "name": "The Cinema Mod in-game tests",
   "environment": "client",
+  "mixins": ["cinema-gametest.mixins.json"],
   "entrypoints": { "fabric-client-gametest": ["net.stxr.cinema.gametest.CinemaClientTest"] },
   "depends": { "cinema": "*", "fabric-api": "*" }
 }

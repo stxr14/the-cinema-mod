@@ -46,8 +46,8 @@ loom {
             vmArgs '-Dcinema.dev.noSignIn=true'
         }
         clientGameTest {
-            // gradlew runClientGameTest -Pclicktest: signed out, clicks the remote's Sign in button
-            if (project.hasProperty('clicktest')) vmArgs '-Dcinema.clicktest=true', '-Dcinema.dev.hiddenSignIn=true'
+            // gradlew runClientGameTest -Pclicktest: signed out, clicks the remote's buttons while another mod swallows clicks
+            if (project.hasProperty('clicktest')) vmArgs '-Dcinema.clicktest=true', '-Dcinema.dev.hiddenSignIn=true', '-Dcinema.test.swallowClicks=true'
             else vmArgs '-Dcinema.dev.noSignIn=true'
             // gradlew runClientGameTest -Pgallery: stages scenes and takes 1080p shots for the Modrinth gallery
             if (project.hasProperty('gallery')) {

@@ -13,6 +13,7 @@
   "license": "MIT",
   "icon": "assets/cinema/icon.png",
   "environment": "client",
+  "mixins": ["cinema.mixins.json"],
   "entrypoints": {
     "main": ["net.stxr.cinema.CinemaMod"],
     "client": ["net.stxr.cinema.client.CinemaClient"]

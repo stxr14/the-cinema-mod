@@ -703,8 +703,32 @@ public final class RemoteScreen extends Screen {
 
 	// ------------------------------------------------------------------ input
 
+	/** Set when a click came early (see MouseHandlerMixin), so the same click arriving the usual way is ignored. */
+	private boolean pressTaken, releaseTaken;
+
+	/** The click, straight from the mouse, before other mods can swallow it (see MouseHandlerMixin). */
+	public void earlyMouseClicked(MouseButtonEvent e) {
+		pressTaken = false;
+		handleClick(e, false);
+		pressTaken = true;
+	}
+
+	public void earlyMouseReleased(MouseButtonEvent e) {
+		releaseTaken = false;
+		handleRelease(e);
+		releaseTaken = true;
+	}
+
 	@Override
 	public boolean mouseClicked(MouseButtonEvent e, boolean doubleClick) {
+		if (pressTaken) {
+			pressTaken = false;
+			return true;
+		}
+		return handleClick(e, doubleClick);
+	}
+
+	private boolean handleClick(MouseButtonEvent e, boolean doubleClick) {
 		if (e.button() == 0) {
 			ScreenState st = state();
 			if (st.hasVideo() && in(e.x(), e.y(), seekX0 - 2, py + ph - BAR / 2 - 5, seekX1 + 2, py + ph - BAR / 2 + 5) && st.duration > 0) {
@@ -746,6 +770,14 @@ public final class RemoteScreen extends Screen {
 
 	@Override
 	public boolean mouseReleased(MouseButtonEvent e) {
+		if (releaseTaken) {
+			releaseTaken = false;
+			return true;
+		}
+		return handleRelease(e);
+	}
+
+	private boolean handleRelease(MouseButtonEvent e) {
 		if (dragSeek) {
 			dragSeek = false;
 			seekTo(dragValue);

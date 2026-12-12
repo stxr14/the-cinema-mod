@@ -1,0 +1,7 @@
+{
+	"required": true,
+	"package": "net.stxr.cinema.gametest.mixin",
+	"compatibilityLevel": "JAVA_25",
+	"client": ["SwallowClicksMixin"],
+	"injectors": { "defaultRequire": 1 }
+}

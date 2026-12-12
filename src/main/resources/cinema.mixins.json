@@ -1,0 +1,7 @@
+{
+	"required": true,
+	"package": "net.stxr.cinema.mixin",
+	"compatibilityLevel": "JAVA_25",
+	"client": ["client.MouseHandlerMixin"],
+	"injectors": { "defaultRequire": 1 }
+}

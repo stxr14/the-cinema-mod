@@ -109,7 +109,7 @@ public final class TvCommands {
 
 	private static boolean needSignIn() {
 		if (Login.signedIn()) return false;
-		Chat.say(Chat.text("Sign in to YouTube first. ").append(Chat.button("Sign in", "/tv signin", "Use the YouTube account in your browser (stays on this PC)")));
+		Chat.say(Chat.text("Sign in to YouTube first. ").append(Chat.button("Sign in", "/tv signin", "Sign in to YouTube in a window of your browser (stays on this PC)")));
 		return true;
 	}
 
@@ -141,7 +141,7 @@ public final class TvCommands {
 	}
 
 	private static int account() {
-		String state = !Login.signedIn() ? "Not signed in." : "Signed in" + (Login.account().isEmpty() ? "" : " as " + Login.account()) + " with " + Login.browserName() + ".";
+		String state = !Login.signedIn() ? "Not signed in." : "Signed in" + (Login.account().isEmpty() ? "" : " as " + Login.account()) + " through " + Login.how() + ".";
 		Tools.look();
 		Chat.say(Chat.text(state).append(Chat.gray("  Tools: ffmpeg " + (Tools.ffmpeg != null ? "ok" : "missing") + ", yt-dlp " + (Tools.ytDlp != null ? "ok" : "missing")
 				+ ", deno " + (Tools.deno != null ? "ok" : "missing") + ".")));

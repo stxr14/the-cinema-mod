@@ -30,6 +30,10 @@ public class CinemaClientTest implements FabricClientGameTest {
 
 	@Override
 	public void runTest(ClientGameTestContext ctx) {
+		if (Boolean.getBoolean("cinema.clicktest")) {
+			SignInClick.run(ctx);
+			return;
+		}
 		if (Boolean.getBoolean("cinema.gallery")) {
 			Gallery.shoot(ctx);
 			return;

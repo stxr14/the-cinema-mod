@@ -54,7 +54,7 @@ public final class CinemaClient implements ClientModInitializer {
 			if (!client.hasSingleplayerServer() || greeted) return;
 			greeted = true;
 			if (!Login.signedIn()) {
-				Chat.say(Chat.text("Place a TV Block, then ").append(Chat.button("sign in to YouTube", "/tv signin", "Use the YouTube account in your browser (stays on this PC)"))
+				Chat.say(Chat.text("Place a TV Block, then ").append(Chat.button("sign in to YouTube", "/tv signin", "Sign in to YouTube in a window of your browser (stays on this PC)"))
 						.append(Chat.text(" to start watching.")));
 			}
 		}));

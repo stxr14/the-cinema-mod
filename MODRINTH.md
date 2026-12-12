@@ -55,8 +55,8 @@
 1. Install **Fabric Loader** and **Fabric API** for Minecraft 26.4, and drop the mod into your `mods` folder.
 2. Craft TV Blocks (4 black concrete, 4 glass panes, 1 redstone dust makes 2) or take them from the creative menu.
 3. Place a wall of them, facing you.
-4. Run `/tv signin`. The mod uses the YouTube account you're signed in to in your browser.
-5. Right-click the screen and pick a video.
+4. Right-click the screen and click **Sign in** (or run `/tv signin`). A window of your browser opens: sign in to YouTube there, then close it. Chrome, Edge, Brave and Chromium work, and Firefox users can run `/tv signin firefox` instead.
+5. Pick a video.
 
 ## ⌨️ Commands
 
@@ -79,12 +79,11 @@ Commands act on the screen you're looking at, or the nearest one.
 **Remote shortcuts:** `Space` or `K` play/pause · `←`/`J` back 10 s · `→`/`L` forward 10 s · `Enter` search · `Esc` close
 
 ## 🔒 Privacy & downloads
-- **Your sign-in stays on your PC.** The mod reads your browser's YouTube cookies with yt-dlp and keeps a copy in `.minecraft/cinema`. It talks to YouTube and nothing else. `/tv signout` deletes the copy.
+- **Your sign-in stays on your PC.** You sign in on Google's own page, in a separate window of your browser with its own profile (in `.minecraft/cinema/browser`), so the mod never sees your password or your everyday browsing. When you close it, the mod keeps the YouTube sign-in in `.minecraft/cinema/youtube-login.txt` and uses it only to talk to YouTube. `/tv signout` deletes both.
 - **Video tools, only with your OK.** To play video the mod needs three free programs: **ffmpeg**, **yt-dlp** and **Deno**. If they're already installed it uses yours. If not, the first time you play something it asks before downloading them (about 150 MB) from yt-dlp's and Deno's own GitHub releases, and the BtbN ffmpeg builds that ffmpeg.org links to, into `.minecraft/cinema/tools`. Say no and nothing is downloaded. `/tv tools` shows what it found.
 
 ## 📝 Notes
 - **Singleplayer only.** It's a client mod. On multiplayer servers it does nothing, and `/tv` stays free for the server's own commands.
-- **Chrome and Edge on Windows** lock their cookies while they're open. If sign-in fails, close the browser and try again, or sign in to YouTube in Firefox and use `/tv signin firefox`.
 - Works with Sodium and Iris.
 - Requires Minecraft 26.4 · Fabric Loader 0.20.1+ · Fabric API · Windows or Linux.
 - Not affiliated with YouTube or Google.

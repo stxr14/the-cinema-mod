@@ -336,7 +336,10 @@ public final class RemoteScreen extends Screen {
 			message(g, top, bottom, problem, RED);
 			int by = (top + bottom) / 2 + 22;
 			button(g, mx, my, cx + cw / 2 - (problemSignIn ? 62 : 30), by, 60, "Try again", false, () -> select(tab));
-			if (problemSignIn) button(g, mx, my, cx + cw / 2 + 2, by, 60, "Sign in", true, () -> Login.signIn(null));
+			if (problemSignIn) button(g, mx, my, cx + cw / 2 + 2, by, 60, "Sign in", true, () -> {
+				Login.signOut(); // that sign-in has stopped working: start clean
+				startSignIn(null);
+			});
 			return;
 		}
 		if (videos.isEmpty()) {
@@ -452,22 +455,43 @@ public final class RemoteScreen extends Screen {
 	}
 
 	private void signInPanel(GuiGraphicsExtractor g, int mx, int my) {
-		int mid = cx + cw / 2, y = cy + ch / 2 - 46;
+		int mid = cx + cw / 2, y = cy + ch / 2 - 50;
+		long now = System.currentTimeMillis();
 		Icons.USER.draw(g, mid - 10, y, 20, GOLD);
 		center(g, Component.literal("Sign in to YouTube").withStyle(s -> s.withBold(true)), mid, y + 28, TEXT);
-		center(g, "The Cinema Mod uses the YouTube account you're", mid, y + 42, MUTED);
-		center(g, "signed in to in your browser. It stays on this PC.", mid, y + 52, MUTED);
-		if (Login.busy()) {
-			spinner(g, mid, y + 76, System.currentTimeMillis());
+		Login.Phase phase = Login.phase();
+		if (phase == Login.Phase.WINDOW) {
+			center(g, "A " + Login.using() + " window opened. Sign in to YouTube", mid, y + 42, MUTED);
+			center(g, "there, then close that window to finish.", mid, y + 52, MUTED);
+			spinner(g, mid, y + 74, now);
+			button(g, mx, my, mid - 40, y + 92, 80, "Cancel", false, Login::cancel);
 			return;
 		}
-		button(g, mx, my, mid - 60, y + 68, 120, "Sign in", true, () -> Login.signIn(null).thenRun(() -> minecraft.execute(() -> select(tab))));
-		List<String> b = Login.browsers();
-		int n = Math.min(4, b.size()), bw = 54, total = n * bw + (n - 1) * 4, x = mid - total / 2;
-		for (int i = 0; i < n; i++) {
-			String name = b.get(i);
-			button(g, mx, my, x + i * (bw + 4), y + 90, bw, name, false, () -> Login.signIn(name).thenRun(() -> minecraft.execute(() -> select(tab))));
+		if (phase != Login.Phase.IDLE) {
+			center(g, phase == Login.Phase.SAVING ? "Saving your sign-in..." : "Checking your account...", mid, y + 42, MUTED);
+			spinner(g, mid, y + 66, now);
+			return;
 		}
+		center(g, "Sign in once, in a window of your own browser.", mid, y + 42, MUTED);
+		center(g, "Your sign-in stays on this PC.", mid, y + 52, MUTED);
+		button(g, mx, my, mid - 60, y + 68, 120, "Sign in", true, () -> startSignIn(null));
+		int next = y + 90;
+		if (Login.hasFirefox()) {
+			button(g, mx, my, mid - 60, next, 120, "Use Firefox instead", false, () -> startSignIn("firefox"));
+			next += 22;
+		}
+		String problem = Login.problem();
+		if (!problem.isEmpty()) message(g, next, next + 34, problem, RED);
+	}
+
+	private void startSignIn(String browser) {
+		Login.signIn(browser).thenRun(() -> minecraft.execute(() -> select(tab)));
+	}
+
+	/** Where the signed-out panel's buttons are: x, then the Sign in and Cancel buttons' y (centres, in GUI pixels). For the in-game test. */
+	public int[] signInButtonForTests() {
+		int y = cy + ch / 2 - 50;
+		return new int[] { cx + cw / 2, y + 76, y + 100 };
 	}
 
 	private void toolsPanel(GuiGraphicsExtractor g, int mx, int my, long now) {
@@ -693,6 +717,7 @@ public final class RemoteScreen extends Screen {
 				dragValue = Math.round(Math.max(0, Math.min(1, (e.x() - volX0) / (volX1 - volX0))) * 100);
 				return true;
 			}
+			if (!Login.signedIn()) net.stxr.cinema.CinemaMod.LOG.info("Remote click at {}, {} while signed out ({} buttons)", (int) e.x(), (int) e.y(), hits.size());
 			for (int i = hits.size() - 1; i >= 0; i--) {
 				Hit h = hits.get(i);
 				if (h.in(e.x(), e.y())) {

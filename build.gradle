@@ -46,7 +46,9 @@ loom {
             vmArgs '-Dcinema.dev.noSignIn=true'
         }
         clientGameTest {
-            vmArgs '-Dcinema.dev.noSignIn=true'
+            // gradlew runClientGameTest -Pclicktest: signed out, clicks the remote's Sign in button
+            if (project.hasProperty('clicktest')) vmArgs '-Dcinema.clicktest=true', '-Dcinema.dev.hiddenSignIn=true'
+            else vmArgs '-Dcinema.dev.noSignIn=true'
             // gradlew runClientGameTest -Pgallery: stages scenes and takes 1080p shots for the Modrinth gallery
             if (project.hasProperty('gallery')) {
                 vmArgs '-Dcinema.gallery=true'

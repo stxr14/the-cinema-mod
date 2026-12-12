@@ -290,8 +290,8 @@ public final class TvCommands {
 			Tools.allowAndInstall();
 			return 1;
 		}
-		Chat.say(Chat.text("The Cinema Mod plays videos with three free programs: ffmpeg, yt-dlp and Deno (about 150 MB, from their official GitHub releases, saved in .minecraft/cinema/tools). ")
-				.append(Chat.button("Download them", "/tv tools install", "Download the official builds now")));
+		Chat.say(Chat.text("The Cinema Mod plays videos with three free programs: ffmpeg, yt-dlp and Deno (about 150 MB from GitHub, saved in .minecraft/cinema/tools). ")
+				.append(Chat.button("Download them", "/tv tools install", "Download them now")));
 		return 1;
 	}
 

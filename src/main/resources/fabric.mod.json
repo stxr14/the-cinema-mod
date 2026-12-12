@@ -6,6 +6,7 @@
   "description": "Watch YouTube on real-pixel TV screens in your singleplayer world. Place TV Blocks, sign in with your browser's YouTube account, and press play.",
   "authors": ["stxr14"],
   "contact": {
+    "homepage": "https://modrinth.com/mod/the-cinema-mod",
     "sources": "https://github.com/stxr14/the-cinema-mod",
     "issues": "https://github.com/stxr14/the-cinema-mod/issues"
   },

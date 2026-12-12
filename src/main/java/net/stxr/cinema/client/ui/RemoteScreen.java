@@ -480,7 +480,7 @@ public final class RemoteScreen extends Screen {
 			return;
 		}
 		center(g, "Videos play with three free programs: ffmpeg, yt-dlp", mid, y + 42, MUTED);
-		center(g, "and Deno (about 150 MB, official GitHub releases).", mid, y + 52, MUTED);
+		center(g, "and Deno (about 150 MB, from GitHub).", mid, y + 52, MUTED);
 		button(g, mx, my, mid - 70, y + 68, 140, "Download them", true, () -> Tools.allowAndInstall().thenRun(() -> minecraft.execute(() -> select(tab))));
 	}
 

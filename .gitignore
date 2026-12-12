@@ -16,3 +16,6 @@ bin/
 # OS
 .DS_Store
 Thumbs.db
+
+# Release kit (the jar to upload)
+dist/

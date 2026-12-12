@@ -82,7 +82,7 @@ public final class Playback {
 	private volatile int run;
 	private volatile boolean running;
 	private double startedAt;
-	private volatile long startedWhen;
+	private volatile long startedWhen, firstPictureWhen;
 	private volatile SourceDataLine speaker;
 	private volatile boolean silent, ended, closed;
 	private volatile float ll, rl, lr, rr;
@@ -163,7 +163,8 @@ public final class Playback {
 		if (!running) return holdAt;
 		SourceDataLine line = speaker;
 		if (line != null) return startedAt + line.getMicrosecondPosition() / 1e6;
-		return silent ? startedAt + (System.nanoTime() - startedWhen) / 1e9 : startedAt;
+		long first = firstPictureWhen;
+		return silent && first != 0 ? startedAt + (System.nanoTime() - first) / 1e9 : startedAt;
 	}
 
 	public boolean playing() {
@@ -250,6 +251,7 @@ public final class Playback {
 			audio = ap;
 			startedAt = from;
 			startedWhen = System.nanoTime();
+			firstPictureWhen = 0;
 			speaker = null;
 			silent = false;
 			ended = false;
@@ -314,6 +316,7 @@ public final class Playback {
 				double due = startedAt + n / fps;
 				if (clock() - due > 1.5 / fps && n > 0) continue; // behind: skip rather than fall further back
 				while (run == mine && clock() < due) LockSupport.parkNanos(500_000);
+				if (n == 0 && run == mine) firstPictureWhen = System.nanoTime(); // the sound starts now (see playSound)
 				latest = into;
 				pictures++;
 				frames++;
@@ -342,6 +345,11 @@ public final class Playback {
 				return;
 			}
 			line.open(format, 19200);
+			// Wait for the first picture before the sound starts: after a seek a big stream's picture can take seconds
+			// longer than its sound, and a clock that ran ahead would make every picture late (a frozen screen).
+			long waitFrom = System.nanoTime();
+			while (run == mine && firstPictureWhen == 0 && System.nanoTime() - waitFrom < 20_000_000_000L) LockSupport.parkNanos(2_000_000);
+			if (run != mine) return;
 			line.start();
 			speaker = line;
 			while (n > 0 && run == mine) {

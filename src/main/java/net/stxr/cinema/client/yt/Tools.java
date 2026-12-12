@@ -25,7 +25,7 @@ import net.stxr.cinema.client.Settings;
 /**
  * The three programs the mod needs: ffmpeg (decodes video and sound), yt-dlp (talks to YouTube) and Deno (runs
  * YouTube's player scripts for yt-dlp). Uses installed copies when it finds them. Otherwise, only after the player
- * says yes, downloads the official builds into .minecraft/cinema/tools (yt-dlp and Deno from their GitHub releases,
+ * says yes, downloads them into .minecraft/cinema/tools (yt-dlp and Deno from their GitHub releases,
  * ffmpeg from the BtbN builds linked by ffmpeg.org) and keeps that yt-dlp up to date.
  */
 public final class Tools {

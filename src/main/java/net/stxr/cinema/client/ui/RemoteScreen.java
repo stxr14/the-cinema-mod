@@ -224,6 +224,7 @@ public final class RemoteScreen extends Screen {
 
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor g) {
+		pollMouse(); // before the buttons are laid out again: a click lands on what was on screen
 		hits.clear();
 		long now = System.currentTimeMillis();
 		float t = ease(Math.min(1, (now - opened) / 180f));
@@ -728,7 +729,48 @@ public final class RemoteScreen extends Screen {
 		return handleClick(e, doubleClick);
 	}
 
+	// Some setups never pass a click on to the screen at all (another mod catches every mouse event first). The remote
+	// also watches the left button itself, and takes a press that didn't arrive as an event within a moment.
+	private static java.lang.reflect.Method glfwGetMouseButton;
+	private static boolean cantReadMouse;
+	private boolean leftWasDown = true, pressFromPoll; // a button already held as the remote opens isn't a click
+	/** In-game tests only: the left button's state, since tests can't hold the real one. */
+	public static volatile Boolean testLeftDown;
+	private long lastPressNanos;
+
+	private boolean leftDown() {
+		if (testLeftDown != null && net.fabricmc.loader.api.FabricLoader.getInstance().isDevelopmentEnvironment()) return testLeftDown;
+		if (cantReadMouse) return false;
+		try {
+			if (glfwGetMouseButton == null) glfwGetMouseButton = Class.forName("org.lwjgl.glfw.GLFW").getMethod("glfwGetMouseButton", long.class, int.class);
+			return (int) glfwGetMouseButton.invoke(null, minecraft.getWindow().handle(), 0) == 1;
+		} catch (ReflectiveOperationException | RuntimeException ex) {
+			cantReadMouse = true;
+			net.stxr.cinema.CinemaMod.LOG.warn("Can't read the mouse directly", ex);
+			return false;
+		}
+	}
+
+	private void pollMouse() {
+		boolean down = leftDown();
+		if (down != leftWasDown) {
+			com.mojang.blaze3d.platform.Window w = minecraft.getWindow();
+			MouseButtonEvent e = new MouseButtonEvent(minecraft.mouseHandler.getScaledXPos(w), minecraft.mouseHandler.getScaledYPos(w),
+					new net.minecraft.client.input.MouseButtonInfo(0, 0));
+			if (down && System.nanoTime() - lastPressNanos > 300_000_000L) {
+				net.stxr.cinema.CinemaMod.LOG.info("A click at {}, {} never reached the remote as an event; taking it from the mouse", (int) e.x(), (int) e.y());
+				pressFromPoll = true;
+				handleClick(e, false);
+			} else if (!down && pressFromPoll) {
+				pressFromPoll = false;
+				handleRelease(e);
+			}
+		}
+		leftWasDown = down;
+	}
+
 	private boolean handleClick(MouseButtonEvent e, boolean doubleClick) {
+		if (e.button() == 0) lastPressNanos = System.nanoTime();
 		if (e.button() == 0) {
 			ScreenState st = state();
 			if (st.hasVideo() && in(e.x(), e.y(), seekX0 - 2, py + ph - BAR / 2 - 5, seekX1 + 2, py + ph - BAR / 2 + 5) && st.duration > 0) {

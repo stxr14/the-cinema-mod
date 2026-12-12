@@ -87,21 +87,77 @@ final class SignInWindow {
 		}
 	}
 
-	/** Opens the sign-in window. */
-	static Process open(Path exe, Path profile) throws IOException {
-		Files.createDirectories(profile);
+	private static List<String> command(Path exe, Path profile) {
 		List<String> cmd = new ArrayList<>(List.of(exe.toString(), "--user-data-dir=" + profile, "--no-first-run", "--no-default-browser-check", "--new-window"));
 		// the in-game test opens it out of sight (development runs only)
 		if (DEV && Boolean.getBoolean("cinema.dev.hiddenSignIn")) cmd.add("--headless=new");
 		cmd.add(SIGN_IN_URL);
-		return new ProcessBuilder(cmd).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+		return cmd;
 	}
 
-	/** Waits until the window is closed and the browser has let go of its profile. False when cancelled or too slow. */
-	static boolean waitClosed(Process p, Path profile, BooleanSupplier cancelled) throws InterruptedException {
+	/** Opens the sign-in window as a program of the game's own. */
+	static Process open(Path exe, Path profile) throws IOException {
+		Files.createDirectories(profile);
+		return new ProcessBuilder(command(exe, profile)).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+	}
+
+	/**
+	 * Opens the sign-in window through Windows itself, so it runs apart from the game. For launchers whose limits on
+	 * the game's programs stop a browser from starting.
+	 */
+	static void openThroughWindows(Path exe, Path profile) throws IOException, InterruptedException {
+		StringBuilder line = new StringBuilder();
+		for (String a : command(exe, profile)) line.append(line.isEmpty() ? "" : " ").append('"').append(a.replace("\"", "")).append('"');
+		String ps = "$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine='" + line.toString().replace("'", "''")
+				+ "'}; exit [int]$r.ReturnValue";
+		String encoded = java.util.Base64.getEncoder().encodeToString(ps.getBytes(StandardCharsets.UTF_16LE));
+		Process p = new ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded).redirectErrorStream(true)
+				.redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+		if (!p.waitFor(30, TimeUnit.SECONDS)) {
+			p.destroyForcibly();
+			throw new IOException("Windows didn't start the browser in time");
+		}
+		if (p.exitValue() != 0) throw new IOException("Windows couldn't start the browser (" + p.exitValue() + ")");
+	}
+
+	/** Closes any browser still using the sign-in profile, wherever it was started from. Only those: never the user's own. */
+	static void closeLeftovers(Path profile) {
+		if (!inUse(profile)) return;
+		String mark = "--user-data-dir=" + profile;
+		try {
+			if (Tools.WINDOWS) {
+				String ps = "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.Contains('" + mark.replace("'", "''")
+						+ "') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }";
+				String encoded = java.util.Base64.getEncoder().encodeToString(ps.getBytes(StandardCharsets.UTF_16LE));
+				Process p = new ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded).redirectErrorStream(true)
+						.redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+				if (!p.waitFor(20, TimeUnit.SECONDS)) p.destroyForcibly();
+			} else {
+				ProcessHandle.allProcesses().filter(h -> h.info().commandLine().map(c -> c.contains(mark)).orElse(false)).forEach(ProcessHandle::destroy);
+			}
+			for (int i = 0; i < 20 && inUse(profile); i++) Thread.sleep(250);
+		} catch (IOException e) {
+			net.stxr.cinema.CinemaMod.LOG.warn("Couldn't close the old sign-in window", e);
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+		}
+	}
+
+	/** Waits until a browser has the profile open: the window really is there. */
+	static boolean waitOpened(Path profile, long ms, BooleanSupplier cancelled) throws InterruptedException {
+		long until = System.currentTimeMillis() + ms;
+		while (System.currentTimeMillis() < until) {
+			if (cancelled.getAsBoolean()) return false;
+			if (inUse(profile)) return true;
+			Thread.sleep(250);
+		}
+		return false;
+	}
+
+	/** Waits until the browser has let go of its profile: the window was closed. False when cancelled or too slow. */
+	static boolean waitClosed(Path profile, BooleanSupplier cancelled) throws InterruptedException {
 		long until = System.currentTimeMillis() + WAIT_LIMIT_MS;
-		Thread.sleep(1500); // let it start and take its profile
-		while (p.isAlive() || inUse(profile)) {
+		while (inUse(profile)) {
 			if (cancelled.getAsBoolean() || System.currentTimeMillis() > until) return false;
 			Thread.sleep(500);
 		}

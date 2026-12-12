@@ -60,8 +60,66 @@ final class SignInClick {
 			ctx.takeScreenshot("click-4-cancelled");
 			ctx.waitTicks(20 * 2);
 			check(ProcessHandle.current().descendants().noneMatch(SignInClick::isBrowser), "Cancel closes the sign-in window");
+
+			// 3. Even when no mouse event reaches the game at all, the remote reads the button itself
+			System.setProperty("cinema.test.swallowAll", "true");
+			RemoteScreen.testLeftDown = false;
+			ctx.waitTicks(5);
+			hold(ctx, 1);
+			ctx.waitFor(mc -> Login.phase() == Login.Phase.WINDOW, 20 * 10);
+			check(Login.phase() == Login.Phase.WINDOW, "Sign in works with every mouse event swallowed");
+			ctx.waitTicks(20 * 3);
+			hold(ctx, 2);
+			ctx.waitFor(mc -> Login.phase() == Login.Phase.IDLE, 20 * 30);
+			check(Login.phase() == Login.Phase.IDLE, "Cancel works with every mouse event swallowed");
+			RemoteScreen.testLeftDown = null;
+			System.clearProperty("cinema.test.swallowAll");
+			ctx.waitTicks(20 * 2);
+			check(ProcessHandle.current().descendants().noneMatch(SignInClick::isBrowser), "no sign-in window left behind");
+
+			// 4. When the browser won't start from the game, Windows opens it; Cancel still closes it
+			System.setProperty("cinema.dev.openThroughWindows", "true");
+			click(ctx, 1);
+			ctx.waitFor(mc -> Login.phase() == Login.Phase.WINDOW, 20 * 10);
+			ctx.waitTicks(20 * 8);
+			check(Login.phase() == Login.Phase.WINDOW && Login.problem().isEmpty(), "Windows opens the sign-in window when the game can't (" + Login.problem() + ")");
+			check(windowsSignInBrowsers() > 0, "that window is running");
+			click(ctx, 2);
+			ctx.waitFor(mc -> Login.phase() == Login.Phase.IDLE, 20 * 30);
+			ctx.waitTicks(20 * 4);
+			check(Login.phase() == Login.Phase.IDLE && Login.problem().isEmpty(), "Cancel stops it");
+			check(windowsSignInBrowsers() == 0, "Cancel closes the window Windows opened");
+			System.clearProperty("cinema.dev.openThroughWindows");
 		}
 		System.out.println("[Cinema click] " + (results.stream().allMatch(r -> r.startsWith("PASS")) ? "ALL PASSED" : "SOME FAILED"));
+	}
+
+	/** Browsers using the test's sign-in profile, wherever they were started from. */
+	private static int windowsSignInBrowsers() {
+		try {
+			Process p = new ProcessBuilder("powershell.exe", "-NoProfile", "-Command",
+					"@(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'clientGameTest\\\\cinema\\\\browser' }).Count").start();
+			String out = new String(p.getInputStream().readAllBytes()).trim();
+			p.waitFor();
+			return Integer.parseInt(out);
+		} catch (Exception e) {
+			throw new RuntimeException(e);
+		}
+	}
+
+	/** Points at the panel's Sign in (1) or Cancel (2) button and holds, then lets go of, the left button as the remote reads it. */
+	private static void hold(ClientGameTestContext ctx, int which) {
+		double[] at = ctx.computeOnClient(mc -> {
+			int[] b = ((RemoteScreen) mc.gui.screen()).signInButtonForTests();
+			double scale = mc.getWindow().getGuiScale();
+			return new double[] { b[0] * scale, b[which] * scale };
+		});
+		ctx.getInput().setCursorPos(at[0], at[1]);
+		ctx.waitTicks(2);
+		RemoteScreen.testLeftDown = true;
+		ctx.waitTicks(3);
+		RemoteScreen.testLeftDown = false;
+		ctx.waitTicks(3);
 	}
 
 	/** Clicks the panel's Sign in (1) or Cancel (2) button. */

@@ -167,6 +167,7 @@ public final class Login {
 		Process w = window;
 		if (w != null) w.descendants().forEach(ProcessHandle::destroy);
 		if (w != null) w.destroy();
+		Thread.ofVirtual().start(() -> SignInWindow.closeLeftovers(profile())); // also one Windows opened for us
 	}
 
 	private static CompletableFuture<Boolean> failed(String message) {
@@ -190,9 +191,27 @@ public final class Login {
 		Chat.say(Chat.text("A " + nice(which) + " window opened. Sign in to YouTube there, then close the window.").append(Chat.gray(" (stays on this PC)")));
 		return CompletableFuture.supplyAsync(() -> {
 			try {
-				Process p = SignInWindow.open(exe, profile());
-				window = p;
-				boolean closed = SignInWindow.waitClosed(p, profile(), () -> cancelled);
+				Path profile = profile();
+				SignInWindow.closeLeftovers(profile);
+				long started = System.currentTimeMillis();
+				// the in-game test can go straight to the fallback (development runs only)
+				boolean skipDirect = DEV && Boolean.getBoolean("cinema.dev.openThroughWindows");
+				window = skipDirect ? null : SignInWindow.open(exe, profile);
+				boolean opened = !skipDirect && SignInWindow.waitOpened(profile, 12_000, () -> cancelled);
+				if (!opened && !cancelled && Tools.WINDOWS) {
+					Process w = window;
+					CinemaMod.LOG.warn("{} didn't open from the game ({}); asking Windows to open it", nice(which),
+							w == null ? "skipped for the test" : w.isAlive() ? "it is still starting" : "it quit with code " + w.exitValue());
+					SignInWindow.openThroughWindows(exe, profile);
+					opened = SignInWindow.waitOpened(profile, 15_000, () -> cancelled);
+				}
+				if (cancelled) {
+					Chat.say("Sign-in cancelled.");
+					return false;
+				}
+				if (!opened) return fail(nice(which) + " didn't open. Close it if it's stuck, then click Sign in again, or try /tv signin with another browser.");
+				CinemaMod.LOG.info("The sign-in window is open (after {} ms)", System.currentTimeMillis() - started);
+				boolean closed = SignInWindow.waitClosed(profile, () -> cancelled);
 				window = null;
 				if (!closed) {
 					if (cancelled) Chat.say("Sign-in cancelled.");

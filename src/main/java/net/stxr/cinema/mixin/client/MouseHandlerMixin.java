@@ -33,6 +33,11 @@ public abstract class MouseHandlerMixin {
 	@Inject(method = "onButton", at = @At("HEAD"))
 	private void cinema$remoteFirst(long handle, MouseButtonInfo button, int action, CallbackInfo ci) {
 		Window window = minecraft.getWindow();
+		if (action == 1 && minecraft.gui.screen() != null && !net.stxr.cinema.client.yt.Login.signedIn()) {
+			// while signed out, say where each press goes: if a click ever goes missing again, the log shows why
+			net.stxr.cinema.CinemaMod.LOG.info("Mouse press: our window {}, screen {}, overlay {}", handle == window.handle(),
+					minecraft.gui.screen().getClass().getName(), minecraft.gui.overlay());
+		}
 		if (handle != window.handle() || minecraft.gui.overlay() != null) return;
 		if (!(minecraft.gui.screen() instanceof RemoteScreen remote)) return;
 		MouseButtonEvent e = new MouseButtonEvent(getScaledXPos(window), getScaledYPos(window), button);

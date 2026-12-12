@@ -19,7 +19,7 @@
 
 **The remote**
 - Thumbnail grid, search, queue and a player bar with seek, volume and autoplay
-- Its buttons work alongside mods that catch clicks first, like Essential
+- Its buttons work alongside mods that catch clicks first, like Essential, even ones that catch every click
 - Keyboard shortcuts: Space/K, J/L and the arrow keys, Enter
 
 **Commands**

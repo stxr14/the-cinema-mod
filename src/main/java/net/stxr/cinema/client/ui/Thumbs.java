@@ -1,6 +1,8 @@
 package net.stxr.cinema.client.ui;
 
-import com.mojang.blaze3d.platform.NativeImage;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import javax.imageio.ImageIO;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -43,21 +45,27 @@ final class Thumbs {
 				HttpResponse<byte[]> res = HTTP.send(HttpRequest.newBuilder(URI.create("https://i.ytimg.com/vi/" + videoId + "/mqdefault.jpg"))
 						.timeout(Duration.ofSeconds(15)).build(), HttpResponse.BodyHandlers.ofByteArray());
 				if (res.statusCode() != 200) return;
-				NativeImage img = NativeImage.read(res.body());
+				// YouTube thumbnails are JPEGs, which NativeImage can't read: decode with ImageIO, hand over RGBA bytes.
+				BufferedImage img = ImageIO.read(new ByteArrayInputStream(res.body()));
+				if (img == null) return;
+				int w = img.getWidth(), h = img.getHeight();
+				int[] argb = img.getRGB(0, 0, w, h, null, 0, w);
 				Minecraft.getInstance().execute(() -> {
-					try (img) {
-						VideoTexture tex = new VideoTexture(img.getWidth(), img.getHeight());
-						MemoryUtil.memCopy(img.getPointer(), tex.pixels().getPointer(), (long) img.getWidth() * img.getHeight() * 4);
-						tex.upload();
-						Identifier name = CinemaMod.id("thumb/" + serial++);
-						tex.register(name);
-						ready.put(videoId, name);
-						if (ready.size() > MAX) {
-							var oldest = ready.entrySet().iterator().next();
-							Minecraft.getInstance().getTextureManager().release(oldest.getValue());
-							ready.remove(oldest.getKey());
-							loading.remove(oldest.getKey());
-						}
+					VideoTexture tex = new VideoTexture(w, h);
+					long dst = tex.pixels().getPointer();
+					for (int i = 0; i < argb.length; i++) {
+						int c = argb[i];
+						MemoryUtil.memPutInt(dst + i * 4L, 0xFF000000 | (c & 0x0000FF00) | (c >> 16 & 0xFF) | (c & 0xFF) << 16);
+					}
+					tex.upload();
+					Identifier name = CinemaMod.id("thumb/" + serial++);
+					tex.register(name);
+					ready.put(videoId, name);
+					if (ready.size() > MAX) {
+						var oldest = ready.entrySet().iterator().next();
+						Minecraft.getInstance().getTextureManager().release(oldest.getValue());
+						ready.remove(oldest.getKey());
+						loading.remove(oldest.getKey());
 					}
 				});
 			} catch (Exception e) {

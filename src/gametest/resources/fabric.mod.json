@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "cinema-gametest",
+  "version": "1.0.0",
+  "name": "The Cinema Mod in-game tests",
+  "environment": "client",
+  "entrypoints": { "fabric-client-gametest": ["net.stxr.cinema.gametest.CinemaClientTest"] },
+  "depends": { "cinema": "*", "fabric-api": "*" }
+}

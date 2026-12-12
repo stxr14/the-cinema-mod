@@ -29,8 +29,24 @@ processResources {
 
 jar { from('LICENSE') { rename { "${it}_${project.archives_base_name}" } } }
 
+fabricApi {
+    configureTests {
+        createSourceSet = true
+        modId = 'cinema-gametest'
+        enableGameTests = false
+        enableClientGameTests = true
+        eula = true
+    }
+}
+
 loom {
     runs {
-        client { programArgs '--username', 'CinemaDev' }
+        client {
+            programArgs '--username', 'CinemaDev'
+            vmArgs '-Dcinema.dev.noSignIn=true'
+        }
+        clientGameTest {
+            vmArgs '-Dcinema.dev.noSignIn=true'
+        }
     }
 }

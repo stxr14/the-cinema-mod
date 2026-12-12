@@ -261,7 +261,12 @@ public final class RemoteScreen extends Screen {
 		Icons.CLOSE.draw(g, px + pw - 16, py + 8, 10, hov ? TEXT : MUTED);
 		hits.add(new Hit(px + pw - 18, py + 6, px + pw - 4, py + 20, this::onClose));
 		String title = tab == Tab.SEARCH ? "Search" : tab.label();
-		g.text(font, Component.literal(title).withStyle(st -> st.withBold(true)), px + SIDEBAR + GAP, py + 10, TEXT, false);
+		int brandEnd = px + 25 + font.width(Component.literal("The Cinema Mod").withStyle(st -> st.withBold(true))) + 10;
+		int tx = Math.max(px + SIDEBAR + GAP, brandEnd);
+		if (tx + font.width(title) + 10 < rx - ww - 16) {
+			if (tx > px + SIDEBAR + GAP) g.text(font, "·", tx - 7, py + 10, DIM, false);
+			g.text(font, Component.literal(title).withStyle(st -> st.withBold(true)), tx, py + 10, TEXT, false);
+		}
 	}
 
 	private void sidebar(GuiGraphicsExtractor g, int mx, int my, long now) {
@@ -288,8 +293,8 @@ public final class RemoteScreen extends Screen {
 				y += 6;
 			}
 		}
-		// little footer: the screen's size
-		anchorEntity().ifPresent(be -> {
+		// little footer: the screen's size, when there's room under the tabs
+		if (y + 4 < py + ph - BAR - 14) anchorEntity().ifPresent(be -> {
 			var s = net.stxr.cinema.block.Screens.at(minecraft.level, anchor);
 			s.ifPresent(scr -> g.text(font, scr.w() + " x " + scr.h() + " screen", px + 12, py + ph - BAR - 14, DIM, false));
 		});
@@ -351,6 +356,9 @@ public final class RemoteScreen extends Screen {
 		float appear = ease(Math.min(1, (now - tabChanged) / 220f));
 		g.enableScissor(cx, top, cx + cw, bottom);
 		String current = state().videoId;
+		// Card text goes on in a second pass, after every picture: 26.4's GUI renderer can otherwise put a later
+		// picture's layer over earlier text.
+		List<Runnable> words = new ArrayList<>();
 		for (int i = 0; i < videos.size(); i++) {
 			Video v = videos.get(i);
 			int col = i % cols, row = i / cols;
@@ -368,16 +376,17 @@ public final class RemoteScreen extends Screen {
 				String d = Time.format(v.duration());
 				int dw = font.width(d);
 				g.fill(x + cardW - dw - 6, y + thumbH - 12, x + cardW - 2, y + thumbH - 2, 0xD0000000);
-				g.text(font, d, x + cardW - dw - 4, y + thumbH - 11, TEXT, false);
+				words.add(() -> g.text(font, d, x + cardW - dw - 4, y + thumbH - 11, TEXT, false));
 			}
 			if (v.id().equals(current)) {
 				g.fill(x, y, x + 3, y + thumbH, GOLD);
 				g.fill(x + 5, y + 4, x + 5 + font.width("NOW PLAYING") + 4, y + 14, 0xE0F5B841);
-				g.text(font, "NOW PLAYING", x + 7, y + 5, 0xFF1A1206, false);
+				words.add(() -> g.text(font, "NOW PLAYING", x + 7, y + 5, 0xFF1A1206, false));
 			}
-			g.text(font, font.plainSubstrByWidth(v.title(), cardW - 8).equals(v.title()) ? v.title() : font.plainSubstrByWidth(v.title(), cardW - 14) + "...", x + 4, y + thumbH + 4,
-					hov ? TEXT : 0xFFE4E4EA, false);
-			g.text(font, font.plainSubstrByWidth(v.channel(), cardW - 8), x + 4, y + thumbH + 15, MUTED, false);
+			words.add(() -> {
+				g.text(font, fit(v.title(), cardW - 8), x + 4, y + thumbH + 4, hov ? TEXT : 0xFFE4E4EA, false);
+				g.text(font, fit(v.channel(), cardW - 8), x + 4, y + thumbH + 15, MUTED, false);
+			});
 			if (hov) {
 				outline(g, x, y, x + cardW, y + cardH, 0x80F5B841);
 				int qx = x + cardW - 18, qy = y + 3;
@@ -390,6 +399,7 @@ public final class RemoteScreen extends Screen {
 				hits.add(new Hit(x, Math.max(y, top), x + cardW, Math.min(y + cardH, bottom), () -> playNow(v)));
 			}
 		}
+		words.forEach(Runnable::run);
 		g.disableScissor();
 		if (maxScroll > 0) {
 			int track = bottom - top, knob = Math.max(16, (int) (track * track / (double) (track + maxScroll)));
@@ -409,6 +419,7 @@ public final class RemoteScreen extends Screen {
 		button(g, mx, my, cx + cw - 50, y - 2, 50, "Clear", false, () -> change(s -> s.queue.clear()));
 		y += 16;
 		g.enableScissor(cx, y, cx + cw, bottom);
+		List<Runnable> words = new ArrayList<>(); // text after the pictures, as in grid()
 		int i = 0;
 		for (Video v : st.queue) {
 			int rowY = y + i * 32;
@@ -417,9 +428,12 @@ public final class RemoteScreen extends Screen {
 			round(g, cx, rowY, cx + cw, rowY + 28, hov ? CARD_HOVER : CARD);
 			var thumb = Thumbs.get(v.id());
 			if (thumb != null) g.blit(net.minecraft.client.gui.GuiPipeline.TEXTURED, thumb, cx + 2, rowY + 2, 0, 0, 43, 24, 320, 180, 320, 180, 0xFFFFFFFF);
-			g.text(font, (i + 1) + ".", cx + 50, rowY + 5, MUTED, false);
-			g.text(font, font.plainSubstrByWidth(v.title(), cw - 110), cx + 64, rowY + 5, TEXT, false);
-			g.text(font, font.plainSubstrByWidth(v.channel(), cw - 110) + (v.duration() > 0 ? "  " + Time.format(v.duration()) : ""), cx + 64, rowY + 16, MUTED, false);
+			int n = i + 1;
+			words.add(() -> {
+				g.text(font, n + ".", cx + 50, rowY + 5, MUTED, false);
+				g.text(font, fit(v.title(), cw - 110), cx + 64, rowY + 5, TEXT, false);
+				g.text(font, fit(v.channel() + (v.duration() > 0 ? "  " + Time.format(v.duration()) : ""), cw - 110), cx + 64, rowY + 16, MUTED, false);
+			});
 			int index = i;
 			int bx = cx + cw - 18;
 			boolean xh = in(mx, my, bx, rowY + 7, bx + 14, rowY + 21);
@@ -433,6 +447,7 @@ public final class RemoteScreen extends Screen {
 			})));
 			i++;
 		}
+		words.forEach(Runnable::run);
 		g.disableScissor();
 	}
 
@@ -479,14 +494,20 @@ public final class RemoteScreen extends Screen {
 			g.text(font, toastNow(now) != null ? toastNow(now) : "Nothing playing. Pick a video.", x + 20, mid - 4, toastNow(now) != null ? GOLD : MUTED, false);
 			return;
 		}
-		var thumb = Thumbs.get(st.videoId);
-		if (thumb != null) g.blit(net.minecraft.client.gui.GuiPipeline.TEXTURED, thumb, x, mid - 11, 0, 0, 39, 22, 320, 180, 320, 180, 0xFFFFFFFF);
-		else g.fill(x, mid - 11, x + 39, mid + 11, 0xFF15151A);
-		int infoX = x + 45, infoW = 118;
+		boolean roomy = pw >= 480;
+		int infoX = x;
+		if (roomy) {
+			var thumb = Thumbs.get(st.videoId);
+			if (thumb != null) g.blit(net.minecraft.client.gui.GuiPipeline.TEXTURED, thumb, x, mid - 11, 0, 0, 39, 22, 320, 180, 320, 180, 0xFFFFFFFF);
+			else g.fill(x, mid - 11, x + 39, mid + 11, 0xFF15151A);
+			infoX = x + 45;
+		}
+		int infoW = Math.max(64, Math.min(150, pw - 380));
 		String title = st.title.isEmpty() ? (pb != null && !pb.title().isEmpty() ? pb.title() : "Loading...") : st.title;
-		g.text(font, font.plainSubstrByWidth(title, infoW), infoX, mid - 9, TEXT, false);
+		g.text(font, fit(title, infoW), infoX, mid - 9, TEXT, false);
 		String sub = toastNow(now) != null ? toastNow(now) : pb != null && pb.problem() != null ? pb.problem() : pb != null && pb.loading() ? "Loading..." : st.channel;
-		g.text(font, font.plainSubstrByWidth(sub, infoW), infoX, mid + 2, toastNow(now) != null ? GOLD : pb != null && pb.problem() != null ? RED : MUTED, false);
+		g.text(font, fit(sub, infoW), infoX, mid + 2, toastNow(now) != null ? GOLD : pb != null && pb.problem() != null ? RED : MUTED, false);
+		if (in(mx, my, infoX, mid - 10, infoX + infoW, mid + 10) && font.width(title) > infoW) g.setTooltipForNextFrame(font, Component.literal(title), mx, my);
 
 		// transport
 		int bx = infoX + infoW + 8;
@@ -503,7 +524,9 @@ public final class RemoteScreen extends Screen {
 		// seek bar
 		double pos = dragSeek ? dragValue : live(st);
 		double dur = st.duration > 0 ? st.duration : pb != null ? pb.duration() : 0;
-		int right = px + pw - 104;
+		int volW = roomy ? 44 : 28;
+		int vx = px + pw - 52 - volW;
+		int right = vx - 8;
 		String times = Time.format(pos) + (dur > 0 ? " / " + Time.format(dur) : "");
 		int tw = font.width(times);
 		seekX0 = bx + 4;
@@ -523,7 +546,6 @@ public final class RemoteScreen extends Screen {
 		g.text(font, times, seekX1 + 6, mid - 4, MUTED, false);
 
 		// volume and autoplay
-		int vx = px + pw - 96;
 		boolean muted = st.volume == 0;
 		boolean vh = in(mx, my, vx, mid - 7, vx + 12, mid + 7);
 		(muted ? Icons.MUTE : Icons.VOLUME).draw(g, vx, mid - 5, 10, vh ? TEXT : MUTED);
@@ -533,7 +555,7 @@ public final class RemoteScreen extends Screen {
 			change(s -> s.volume = to);
 		}));
 		volX0 = vx + 15;
-		volX1 = vx + 59;
+		volX1 = vx + 15 + volW;
 		int vol = dragVolume ? (int) dragValue : st.volume;
 		boolean volh = in(mx, my, volX0 - 2, mid - 5, volX1 + 2, mid + 5) || dragVolume;
 		int vth = volh ? 4 : 2;
@@ -549,6 +571,12 @@ public final class RemoteScreen extends Screen {
 		Icons.AUTOPLAY.draw(g, ax, mid - 6, 12, st.autoplay ? GOLD : ah ? TEXT : DIM);
 		if (ah) g.setTooltipForNextFrame(font, Component.literal("Autoplay the queue: " + (st.autoplay ? "on" : "off")), mx, my);
 		hits.add(new Hit(ax - 2, mid - 8, ax + 14, mid + 8, () -> change(s -> s.autoplay = !s.autoplay)));
+	}
+
+	/** The text cut to fit the width, with "..." when it was cut. */
+	private String fit(String s, int w) {
+		if (font.width(s) <= w) return s;
+		return font.plainSubstrByWidth(s, Math.max(0, w - font.width("..."))).stripTrailing() + "...";
 	}
 
 	private String toastNow(long now) {

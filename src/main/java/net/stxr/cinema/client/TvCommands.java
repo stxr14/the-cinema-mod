@@ -1,9 +1,10 @@
 package net.stxr.cinema.client;
 
 import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.arguments.BoolArgumentType;
-import com.mojang.brigadier.arguments.IntegerArgumentType;
-import com.mojang.brigadier.arguments.StringArgumentType;
+import net.minecraft.commands.arguments.BooleanArgument;
+import net.minecraft.commands.arguments.IntegerArgument;
+import net.minecraft.commands.arguments.StringArgument;
+import net.minecraft.commands.suggestions.SuggestLiteralString;
 import com.mojang.brigadier.context.CommandContext;
 import java.util.List;
 import java.util.Optional;
@@ -36,13 +37,13 @@ public final class TvCommands {
 				.executes(c -> help())
 				.then(Commands.literal("help").executes(c -> help()))
 				.then(Commands.literal("signin").executes(c -> signIn(null))
-						.then(Commands.argument("browser", StringArgumentType.word())
-								.suggests((c, b) -> { Login.browsers().forEach(b::suggest); return b.buildFuture(); })
-								.executes(c -> signIn(StringArgumentType.getString(c, "browser")))))
+						.then(Commands.argument("browser", StringArgument.word())
+								.suggests(SuggestLiteralString.suggestLiteral(Login.browsers().toArray(String[]::new)))
+								.executes(c -> signIn(StringArgument.getString(c, "browser")))))
 				.then(Commands.literal("signout").executes(c -> { Login.signOut(); return 1; }))
 				.then(Commands.literal("account").executes(c -> account()))
-				.then(Commands.literal("play").then(Commands.argument("video", StringArgumentType.greedyString()).executes(c -> play(c, StringArgumentType.getString(c, "video"), false))))
-				.then(Commands.literal("search").then(Commands.argument("words", StringArgumentType.greedyString()).executes(c -> search(c, StringArgumentType.getString(c, "words")))))
+				.then(Commands.literal("play").then(Commands.argument("video", StringArgument.greedyString()).executes(c -> play(c, StringArgument.getString(c, "video"), false))))
+				.then(Commands.literal("search").then(Commands.argument("words", StringArgument.greedyString()).executes(c -> search(c, StringArgument.getString(c, "words")))))
 				.then(Commands.literal("pause").executes(c -> pause(c, true)))
 				.then(Commands.literal("resume").executes(c -> pause(c, false)))
 				.then(Commands.literal("stop").executes(c -> withScreen(c, (level, s) -> {
@@ -53,11 +54,11 @@ public final class TvCommands {
 					Control.next(level, s.anchor(), true);
 					Chat.say("Skipped.");
 				})))
-				.then(Commands.literal("seek").then(Commands.argument("time", StringArgumentType.greedyString())
-						.suggests((c, b) -> { for (String x : List.of("+10", "-10", "+60", "0:00", "1:30")) b.suggest(x); return b.buildFuture(); })
-						.executes(c -> seek(c, StringArgumentType.getString(c, "time")))))
-				.then(Commands.literal("volume").then(Commands.argument("percent", IntegerArgumentType.integer(0, 100)).executes(c -> {
-					int v = IntegerArgumentType.getInteger(c, "percent");
+				.then(Commands.literal("seek").then(Commands.argument("time", StringArgument.greedyString())
+						.suggests(SuggestLiteralString.suggestLiteral("+10", "-10", "+60", "0:00", "1:30"))
+						.executes(c -> seek(c, StringArgument.getString(c, "time")))))
+				.then(Commands.literal("volume").then(Commands.argument("percent", IntegerArgument.integer(0, 100)).executes(c -> {
+					int v = IntegerArgument.getInteger(c, "percent");
 					return withScreen(c, (level, s) -> {
 						Control.change(level, s, st -> st.volume = v);
 						Chat.say("Volume " + v + "%.");
@@ -70,9 +71,9 @@ public final class TvCommands {
 							Control.change(level, s, st -> st.queue.clear());
 							Chat.say("Queue cleared.");
 						})))
-						.then(Commands.argument("video", StringArgumentType.greedyString()).executes(c -> play(c, StringArgumentType.getString(c, "video"), true))))
-				.then(Commands.literal("autoplay").then(Commands.argument("on", BoolArgumentType.bool()).executes(c -> {
-					boolean on = BoolArgumentType.getBool(c, "on");
+						.then(Commands.argument("video", StringArgument.greedyString()).executes(c -> play(c, StringArgument.getString(c, "video"), true))))
+				.then(Commands.literal("autoplay").then(Commands.argument("on", BooleanArgument.bool()).executes(c -> {
+					boolean on = BooleanArgument.getBool(c, "on");
 					return withScreen(c, (level, s) -> {
 						Control.change(level, s, st -> st.autoplay = on);
 						Chat.say("Autoplay " + (on ? "on: the queue plays by itself." : "off."));
@@ -80,9 +81,9 @@ public final class TvCommands {
 				})))
 				.then(Commands.literal("remote").executes(c -> withScreen(c, (level, s) -> openRemote(s, null))))
 				.then(Commands.literal("quality").executes(c -> quality(null))
-						.then(Commands.argument("lines", StringArgumentType.word())
-								.suggests((c, b) -> { for (String x : List.of("auto", "720", "1080", "1440", "2160")) b.suggest(x); return b.buildFuture(); })
-								.executes(c -> quality(StringArgumentType.getString(c, "lines")))))
+						.then(Commands.argument("lines", StringArgument.word())
+								.suggests(SuggestLiteralString.suggestLiteral("auto", "720", "1080", "1440", "2160"))
+								.executes(c -> quality(StringArgument.getString(c, "lines")))))
 				.then(Commands.literal("info").executes(c -> info(c)))
 				.then(Commands.literal("tools").executes(c -> tools(false)).then(Commands.literal("install").executes(c -> tools(true)))));
 	}

@@ -56,6 +56,7 @@ public final class Login {
 		return new Browser(ytDlp, out, keyring);
 	}
 
+	private static final boolean DEV = net.fabricmc.loader.api.FabricLoader.getInstance().isDevelopmentEnvironment();
 	private static volatile boolean busy;
 
 	private Login() {}
@@ -78,6 +79,8 @@ public final class Login {
 
 	/** Signed in and checked: the mod plays videos only then. */
 	public static boolean signedIn() {
+		// Development runs (gradlew runClient) can test playback without a real account; released jars always need one.
+		if (DEV && Boolean.getBoolean("cinema.dev.noSignIn")) return true;
 		return Boolean.parseBoolean(Settings.get("youtube.verified", "false")) && (spec() != null || Files.isRegularFile(jar()));
 	}
 

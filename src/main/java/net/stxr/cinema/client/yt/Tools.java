@@ -47,6 +47,7 @@ public final class Tools {
 	/** What is happening right now ("Getting ffmpeg..."), for the screens. Empty when nothing is. */
 	public static volatile String status = "";
 	private static CompletableFuture<Boolean> ready;
+	private static long looked;
 
 	private Tools() {}
 
@@ -66,6 +67,10 @@ public final class Tools {
 
 	/** Finds the tools that are already on this PC (cheap, no downloads). */
 	public static synchronized void look() {
+		if (ready() && deno != null) return;
+		long now = System.nanoTime();
+		if (looked != 0 && now - looked < 2_000_000_000L) return; // the screens ask every frame; the disk only needs checking now and then
+		looked = now;
 		if (ffmpeg == null) ffmpeg = find("ffmpeg" + EXE);
 		if (ytDlp == null) ytDlp = find("yt-dlp" + EXE);
 		if (deno == null) {

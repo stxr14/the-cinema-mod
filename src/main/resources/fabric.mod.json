@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "cinema",
+  "version": "${version}",
+  "name": "The Cinema Mod",
+  "description": "Watch YouTube on real-pixel TV screens in your singleplayer world. Place TV Blocks, sign in with your browser's YouTube account, and press play.",
+  "authors": ["stxr14"],
+  "contact": {
+    "sources": "https://github.com/stxr14/the-cinema-mod",
+    "issues": "https://github.com/stxr14/the-cinema-mod/issues"
+  },
+  "license": "MIT",
+  "icon": "assets/cinema/icon.png",
+  "environment": "client",
+  "entrypoints": {
+    "main": ["net.stxr.cinema.CinemaMod"],
+    "client": ["net.stxr.cinema.client.CinemaClient"]
+  },
+  "depends": {
+    "fabricloader": ">=0.20.0",
+    "minecraft": "~${mc}",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}

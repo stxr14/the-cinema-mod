@@ -1,0 +1,36 @@
+plugins {
+    id 'net.fabricmc.fabric-loom' version '1.19-SNAPSHOT'
+}
+
+version = "${project.mod_version}+${project.minecraft_version}"
+group = project.maven_group
+base { archivesName = project.archives_base_name }
+
+repositories { mavenCentral() }
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.13.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+java { toolchain { languageVersion = JavaLanguageVersion.of(27) } }
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8'; options.release = 25 }
+test { useJUnitPlatform() }
+
+processResources {
+    inputs.property 'version', project.mod_version
+    inputs.property 'mc', project.minecraft_version
+    filesMatching('fabric.mod.json') { expand 'version': project.mod_version, 'mc': project.minecraft_version }
+}
+
+jar { from('LICENSE') { rename { "${it}_${project.archives_base_name}" } } }
+
+loom {
+    runs {
+        client { programArgs '--username', 'CinemaDev' }
+    }
+}

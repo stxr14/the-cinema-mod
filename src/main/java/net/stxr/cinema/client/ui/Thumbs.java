@@ -1,0 +1,69 @@
+package net.stxr.cinema.client.ui;
+
+import com.mojang.blaze3d.platform.NativeImage;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import net.minecraft.client.Minecraft;
+import net.minecraft.resources.Identifier;
+import net.stxr.cinema.CinemaMod;
+import net.stxr.cinema.client.play.VideoTexture;
+import org.lwjgl.system.MemoryUtil;
+
+/** Video thumbnails for the remote, fetched in the background and kept (the most recent 256) as textures. */
+final class Thumbs {
+	private static final int MAX = 256;
+	private static final HttpClient HTTP = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).connectTimeout(Duration.ofSeconds(10)).build();
+	private static final ExecutorService FETCH = Executors.newFixedThreadPool(4, r -> {
+		Thread t = new Thread(r, "Cinema thumbnails");
+		t.setDaemon(true);
+		return t;
+	});
+	private static final Map<String, Identifier> ready = new LinkedHashMap<>(64, 0.75f, true);
+	private static final Set<String> loading = new HashSet<>();
+	private static int serial;
+
+	private Thumbs() {}
+
+	/** The thumbnail's texture, or null while it loads. Client thread. */
+	static Identifier get(String videoId) {
+		if (videoId == null || videoId.isEmpty()) return null;
+		Identifier id = ready.get(videoId);
+		if (id != null || !loading.add(videoId)) return id;
+		FETCH.execute(() -> {
+			try {
+				HttpResponse<byte[]> res = HTTP.send(HttpRequest.newBuilder(URI.create("https://i.ytimg.com/vi/" + videoId + "/mqdefault.jpg"))
+						.timeout(Duration.ofSeconds(15)).build(), HttpResponse.BodyHandlers.ofByteArray());
+				if (res.statusCode() != 200) return;
+				NativeImage img = NativeImage.read(res.body());
+				Minecraft.getInstance().execute(() -> {
+					try (img) {
+						VideoTexture tex = new VideoTexture(img.getWidth(), img.getHeight());
+						MemoryUtil.memCopy(img.getPointer(), tex.pixels().getPointer(), (long) img.getWidth() * img.getHeight() * 4);
+						tex.upload();
+						Identifier name = CinemaMod.id("thumb/" + serial++);
+						tex.register(name);
+						ready.put(videoId, name);
+						if (ready.size() > MAX) {
+							var oldest = ready.entrySet().iterator().next();
+							Minecraft.getInstance().getTextureManager().release(oldest.getValue());
+							ready.remove(oldest.getKey());
+							loading.remove(oldest.getKey());
+						}
+					}
+				});
+			} catch (Exception e) {
+				CinemaMod.LOG.debug("No thumbnail for {}", videoId, e);
+			}
+		});
+		return null;
+	}
+}

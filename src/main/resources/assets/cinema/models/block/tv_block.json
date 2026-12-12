@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:block/cube",
+  "textures": {
+    "particle": "cinema:block/tv_side",
+    "north": "cinema:block/tv_front",
+    "south": "cinema:block/tv_back",
+    "east": "cinema:block/tv_side",
+    "west": "cinema:block/tv_side",
+    "up": "cinema:block/tv_top",
+    "down": "cinema:block/tv_top"
+  }
+}

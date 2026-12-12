@@ -13,8 +13,8 @@
 - Pauses when the game pauses
 
 **Your YouTube**
-- Sign in on Google's own page, in a separate window of your browser (Chrome, Edge, Brave or Chromium), or with Firefox's sign-in
-- Sign-in progress and problems show right in the remote, with a Cancel button
+- Uses the YouTube sign-in from your own browser (Opera GX, Opera, Firefox, Edge, Chrome, Brave or Vivaldi), with a copy for when the browser locks it
+- Sign-in progress and problems show right in the remote
 - Home, Subscriptions, Liked, Watch Later, History and search
 
 **The remote**

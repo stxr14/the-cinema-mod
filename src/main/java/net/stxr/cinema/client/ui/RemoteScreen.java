@@ -224,7 +224,6 @@ public final class RemoteScreen extends Screen {
 
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor g) {
-		pollMouse(); // before the buttons are laid out again: a click lands on what was on screen
 		hits.clear();
 		long now = System.currentTimeMillis();
 		float t = ease(Math.min(1, (now - opened) / 180f));
@@ -460,26 +459,40 @@ public final class RemoteScreen extends Screen {
 		long now = System.currentTimeMillis();
 		Icons.USER.draw(g, mid - 10, y, 20, GOLD);
 		center(g, Component.literal("Sign in to YouTube").withStyle(s -> s.withBold(true)), mid, y + 28, TEXT);
-		Login.Phase phase = Login.phase();
-		if (phase == Login.Phase.WINDOW) {
-			center(g, "A " + Login.using() + " window opened. Sign in to YouTube", mid, y + 42, MUTED);
-			center(g, "there, then close that window to finish.", mid, y + 52, MUTED);
-			spinner(g, mid, y + 74, now);
-			button(g, mx, my, mid - 40, y + 92, 80, "Cancel", false, Login::cancel);
-			return;
-		}
-		if (phase != Login.Phase.IDLE) {
-			center(g, phase == Login.Phase.SAVING ? "Saving your sign-in..." : "Checking your account...", mid, y + 42, MUTED);
+		if (Login.busy()) {
+			center(g, "Checking your " + Login.nice(Login.browserName()) + " sign-in...", mid, y + 42, MUTED);
 			spinner(g, mid, y + 66, now);
 			return;
 		}
-		center(g, "Sign in once, in a window of your own browser.", mid, y + 42, MUTED);
-		center(g, "Your sign-in stays on this PC.", mid, y + 52, MUTED);
+		String browser = Login.pick();
+		if (browser.isEmpty()) {
+			center(g, "Sign in to YouTube in your browser first", mid, y + 42, MUTED);
+			center(g, "(Opera GX, Firefox, Edge, Chrome, Brave or Vivaldi).", mid, y + 52, MUTED);
+		} else {
+			center(g, "Uses the YouTube sign-in from your " + Login.nice(browser) + ".", mid, y + 42, MUTED);
+			center(g, "Your sign-in stays on this PC.", mid, y + 52, MUTED);
+		}
 		button(g, mx, my, mid - 60, y + 68, 120, "Sign in", true, () -> startSignIn(null));
 		int next = y + 90;
-		if (Login.hasFirefox()) {
-			button(g, mx, my, mid - 60, next, 120, "Use Firefox instead", false, () -> startSignIn("firefox"));
-			next += 22;
+		List<String> others = new ArrayList<>(Login.browsers());
+		others.remove(browser);
+		if (!others.isEmpty()) {
+			// the other browsers on this PC, as small links
+			String lead = "Or use";
+			int total = font.width(lead) + 10;
+			for (String o : others) total += font.width(Login.nice(o)) + 10;
+			int x = mid - (total - 10) / 2;
+			g.text(font, lead, x, next, DIM, false);
+			x += font.width(lead) + 10;
+			for (String o : others) {
+				String label = Login.nice(o);
+				int w = font.width(label);
+				boolean hover = mx >= x && mx < x + w && my >= next && my < next + 10;
+				g.text(font, Component.literal(label).withStyle(st -> st.withUnderlined(hover)), x, next, hover ? TEXT : MUTED, false);
+				hits.add(new Hit(x - 2, next - 2, x + w + 2, next + 10, () -> startSignIn(o)));
+				x += w + 10;
+			}
+			next += 16;
 		}
 		String problem = Login.problem();
 		if (!problem.isEmpty()) message(g, next, next + 34, problem, RED);
@@ -489,10 +502,10 @@ public final class RemoteScreen extends Screen {
 		Login.signIn(browser).thenRun(() -> minecraft.execute(() -> select(tab)));
 	}
 
-	/** Where the signed-out panel's buttons are: x, then the Sign in and Cancel buttons' y (centres, in GUI pixels). For the in-game test. */
+	/** Where the signed-out panel's Sign in button is: its centre's x and y, in GUI pixels. For the in-game test. */
 	public int[] signInButtonForTests() {
 		int y = cy + ch / 2 - 50;
-		return new int[] { cx + cw / 2, y + 76, y + 100 };
+		return new int[] { cx + cw / 2, y + 76 };
 	}
 
 	private void toolsPanel(GuiGraphicsExtractor g, int mx, int my, long now) {
@@ -729,49 +742,8 @@ public final class RemoteScreen extends Screen {
 		return handleClick(e, doubleClick);
 	}
 
-	// Some setups never pass a click on to the screen at all (another mod catches every mouse event first). The remote
-	// also watches the left button itself, and takes a press that didn't arrive as an event within a moment.
-	private static java.lang.reflect.Method glfwGetMouseButton;
-	private static boolean cantReadMouse;
-	private boolean leftWasDown = true, pressFromPoll; // a button already held as the remote opens isn't a click
-	/** In-game tests only: the left button's state, since tests can't hold the real one. */
-	public static volatile Boolean testLeftDown;
-	private long lastPressNanos;
-
-	private boolean leftDown() {
-		if (testLeftDown != null && net.fabricmc.loader.api.FabricLoader.getInstance().isDevelopmentEnvironment()) return testLeftDown;
-		if (cantReadMouse) return false;
-		try {
-			if (glfwGetMouseButton == null) glfwGetMouseButton = Class.forName("org.lwjgl.glfw.GLFW").getMethod("glfwGetMouseButton", long.class, int.class);
-			return (int) glfwGetMouseButton.invoke(null, minecraft.getWindow().handle(), 0) == 1;
-		} catch (ReflectiveOperationException | RuntimeException ex) {
-			cantReadMouse = true;
-			net.stxr.cinema.CinemaMod.LOG.warn("Can't read the mouse directly", ex);
-			return false;
-		}
-	}
-
-	private void pollMouse() {
-		boolean down = leftDown();
-		if (down != leftWasDown) {
-			com.mojang.blaze3d.platform.Window w = minecraft.getWindow();
-			MouseButtonEvent e = new MouseButtonEvent(minecraft.mouseHandler.getScaledXPos(w), minecraft.mouseHandler.getScaledYPos(w),
-					new net.minecraft.client.input.MouseButtonInfo(0, 0));
-			if (down && System.nanoTime() - lastPressNanos > 300_000_000L) {
-				net.stxr.cinema.CinemaMod.LOG.info("A click at {}, {} never reached the remote as an event; taking it from the mouse", (int) e.x(), (int) e.y());
-				pressFromPoll = true;
-				handleClick(e, false);
-			} else if (!down && pressFromPoll) {
-				pressFromPoll = false;
-				handleRelease(e);
-			}
-		}
-		leftWasDown = down;
-	}
-
 	private boolean handleClick(MouseButtonEvent e, boolean doubleClick) {
-		if (e.button() == 0) lastPressNanos = System.nanoTime();
-		if (e.button() == 0) {
+		if (e.isLeftMouse()) {
 			ScreenState st = state();
 			if (st.hasVideo() && in(e.x(), e.y(), seekX0 - 2, py + ph - BAR / 2 - 5, seekX1 + 2, py + ph - BAR / 2 + 5) && st.duration > 0) {
 				dragSeek = true;

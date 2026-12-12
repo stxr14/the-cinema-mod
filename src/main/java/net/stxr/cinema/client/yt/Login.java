@@ -3,36 +3,71 @@ package net.stxr.cinema.client.yt;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.io.IOException;
+import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
-import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
-import java.util.stream.Stream;
 import net.stxr.cinema.CinemaMod;
 import net.stxr.cinema.client.Chat;
 import net.stxr.cinema.client.Settings;
 
 /**
- * Signing in to YouTube. The usual way is the sign-in window (see {@link SignInWindow}): the player signs in to
- * YouTube in a separate window of their own browser and closes it, and the mod keeps that sign-in in
- * .minecraft/cinema/youtube-login.txt. Firefox users can instead let yt-dlp read Firefox's sign-in directly.
- * Nothing leaves this PC except the requests to YouTube and Google themselves.
+ * Signing in to YouTube with the sign-in the player already has in their own browser, on their own PC. yt-dlp reads it
+ * from the browser itself (--cookies-from-browser), and the mod keeps a copy in .minecraft/cinema/youtube-login.txt:
+ * Chromium browsers lock their sign-in while they're open, and the copy is used then. Nothing leaves this PC except the
+ * requests to YouTube themselves.
  */
 public final class Login {
 	/** Where a sign-in is up to, for the remote. */
-	public enum Phase { IDLE, WINDOW, SAVING, CHECKING }
+	public enum Phase { IDLE, CHECKING }
 
 	private static final boolean DEV = net.fabricmc.loader.api.FabricLoader.getInstance().isDevelopmentEnvironment();
 
+	/** A browser: yt-dlp's name for it, where its profile can be, and whether its sign-in is locked with the keyring (Linux). */
+	private record Browser(String ytDlp, List<String> dirs, boolean keyring) {}
+
+	private static final Map<String, Browser> BROWSERS = new LinkedHashMap<>();
+
+	static {
+		String home = System.getProperty("user.home", "");
+		if (Tools.WINDOWS) {
+			String appData = System.getenv().getOrDefault("APPDATA", home + "\\AppData\\Roaming");
+			String local = System.getenv().getOrDefault("LOCALAPPDATA", home + "\\AppData\\Local");
+			BROWSERS.put("operagx", new Browser("opera", List.of(Path.of(appData, "Opera Software", "Opera GX Stable").toString()), false));
+			BROWSERS.put("opera", new Browser("opera", List.of(Path.of(appData, "Opera Software", "Opera Stable").toString()), false));
+			BROWSERS.put("firefox", new Browser("firefox", List.of(Path.of(appData, "Mozilla", "Firefox", "Profiles").toString()), false));
+			BROWSERS.put("edge", new Browser("edge", List.of(Path.of(local, "Microsoft", "Edge", "User Data").toString()), false));
+			BROWSERS.put("chrome", new Browser("chrome", List.of(Path.of(local, "Google", "Chrome", "User Data").toString()), false));
+			BROWSERS.put("brave", new Browser("brave", List.of(Path.of(local, "BraveSoftware", "Brave-Browser", "User Data").toString()), false));
+			BROWSERS.put("vivaldi", new Browser("vivaldi", List.of(Path.of(local, "Vivaldi", "User Data").toString()), false));
+		} else {
+			// Flatpak installs first (that's how most Linux desktops ship browsers now), then normal ones.
+			BROWSERS.put("operagx", linux(home, "opera", true, ".var/app/com.opera.opera-gx/config/opera-gx", ".config/opera-gx"));
+			BROWSERS.put("opera", linux(home, "opera", true, ".var/app/com.opera.Opera/config/opera", ".config/opera"));
+			BROWSERS.put("firefox", linux(home, "firefox", false, ".var/app/org.mozilla.firefox/.mozilla/firefox", ".mozilla/firefox", "snap/firefox/common/.mozilla/firefox"));
+			BROWSERS.put("chrome", linux(home, "chrome", true, ".var/app/com.google.Chrome/config/google-chrome", ".config/google-chrome"));
+			BROWSERS.put("chromium", linux(home, "chromium", true, ".var/app/org.chromium.Chromium/config/chromium", ".config/chromium"));
+			BROWSERS.put("brave", linux(home, "brave", true, ".var/app/com.brave.Browser/config/BraveSoftware/Brave-Browser", ".config/BraveSoftware/Brave-Browser"));
+			BROWSERS.put("edge", linux(home, "edge", true, ".var/app/com.microsoft.Edge/config/microsoft-edge", ".config/microsoft-edge"));
+			BROWSERS.put("vivaldi", linux(home, "vivaldi", true, ".var/app/com.vivaldi.Vivaldi/config/vivaldi", ".config/vivaldi"));
+		}
+	}
+
+	private static Browser linux(String home, String ytDlp, boolean keyring, String... dirs) {
+		List<String> out = new ArrayList<>();
+		for (String d : dirs) out.add(Path.of(home, d).toString());
+		return new Browser(ytDlp, out, keyring);
+	}
+
 	private static volatile Phase phase = Phase.IDLE;
 	private static volatile String problem = "";
-	private static volatile String using = "";
-	private static volatile boolean cancelled;
-	private static volatile Process window;
+	private static volatile int requests;
 
 	private Login() {}
 
@@ -49,39 +84,43 @@ public final class Login {
 		return problem;
 	}
 
-	/** The browser the sign-in in progress uses, as people write it ("Chrome"). */
-	public static String using() {
-		return nice(using);
+	/** How many times signing in was asked for (for the in-game test). */
+	public static int requests() {
+		return requests;
 	}
 
-	static String nice(String browser) {
+	/** A browser's name as people write it ("Opera GX"). */
+	public static String nice(String browser) {
 		return switch (browser) {
-			case "chrome" -> "Chrome";
-			case "edge" -> "Edge";
-			case "brave" -> "Brave";
-			case "chromium" -> "Chromium";
+			case "operagx" -> "Opera GX";
+			case "opera" -> "Opera";
 			case "firefox" -> "Firefox";
+			case "edge" -> "Edge";
+			case "chrome" -> "Chrome";
+			case "brave" -> "Brave";
+			case "vivaldi" -> "Vivaldi";
+			case "chromium" -> "Chromium";
 			default -> browser;
 		};
 	}
 
-	/** Names /tv signin takes: each Chromium browser found (for the sign-in window), and Firefox when it's installed. */
+	/** The browsers found on this PC, most likely first: the names /tv signin takes. */
 	public static List<String> browsers() {
-		List<String> out = new ArrayList<>(SignInWindow.browsers().keySet());
-		if (hasFirefox()) out.add("firefox");
+		List<String> out = new ArrayList<>();
+		for (Map.Entry<String, Browser> e : BROWSERS.entrySet()) if (found(e.getValue()) != null) out.add(e.getKey());
 		return out;
 	}
 
-	public static boolean hasFirefox() {
-		return firefoxDir() != null;
+	/** The browser Sign in uses: the one chosen before, else the first found. "" when none is found. */
+	public static String pick() {
+		String chosen = browserName();
+		if (BROWSERS.containsKey(chosen) && found(BROWSERS.get(chosen)) != null) return chosen;
+		List<String> all = browsers();
+		return all.isEmpty() ? "" : all.get(0);
 	}
 
 	static Path jar() {
 		return Settings.folder().resolve("youtube-login.txt");
-	}
-
-	private static Path profile() {
-		return Settings.folder().resolve("browser");
 	}
 
 	public static String browserName() {
@@ -90,8 +129,7 @@ public final class Login {
 
 	/** How the player signed in, for /tv account. */
 	public static String how() {
-		String b = browserName();
-		return b.equals("firefox") ? "Firefox's sign-in" : "the " + nice(b) + " sign-in window";
+		return "your " + nice(browserName()) + " sign-in";
 	}
 
 	public static String account() {
@@ -102,72 +140,105 @@ public final class Login {
 	public static boolean signedIn() {
 		// Development runs (gradlew runClient) can test playback without a real account; released jars always need one.
 		if (DEV && Boolean.getBoolean("cinema.dev.noSignIn")) return true;
-		return Boolean.parseBoolean(Settings.get("youtube.verified", "false")) && (firefoxSpec() != null || Files.isRegularFile(jar()));
+		return Boolean.parseBoolean(Settings.get("youtube.verified", "false")) && spec() != null;
 	}
 
-	/** The yt-dlp arguments that sign in. */
-	public static List<String> args() {
-		List<String> out = new ArrayList<>();
-		String f = firefoxSpec();
-		if (f != null) out.addAll(List.of("--cookies-from-browser", f));
-		if (f != null || Files.isRegularFile(jar())) out.addAll(List.of("--cookies", jar().toString()));
-		return out;
-	}
-
-	private static String firefoxDir() {
-		String home = System.getProperty("user.home", "");
-		List<Path> places = Tools.WINDOWS
-				? List.of(Path.of(System.getenv().getOrDefault("APPDATA", ""), "Mozilla", "Firefox", "Profiles"))
-				: List.of(Path.of(home, ".mozilla", "firefox"), Path.of(home, "snap", "firefox", "common", ".mozilla", "firefox"),
-						Path.of(home, ".var", "app", "org.mozilla.firefox", ".mozilla", "firefox"));
-		for (Path p : places) if (Files.isDirectory(p)) return p.toString();
+	/** The first of a browser's profile folders this game can see, or null. */
+	private static String found(Browser b) {
+		for (String d : b.dirs()) if (Files.isDirectory(Path.of(d))) return d;
 		return null;
 	}
 
-	/** "firefox:<profiles>" when the player chose Firefox and it's still here. */
-	private static String firefoxSpec() {
-		if (!"firefox".equals(browserName())) return null;
-		String dir = firefoxDir();
-		return dir == null ? null : "firefox:" + dir;
+	/** The yt-dlp browser spec ("opera:C:\\...\\Opera GX Stable"), or null when no browser is chosen or it's gone. */
+	private static String spec() {
+		Browser b = BROWSERS.get(browserName());
+		if (b == null) return null;
+		String dir = found(b);
+		if (dir == null) return null;
+		String keyring = "";
+		if (b.keyring() && !Tools.WINDOWS) {
+			// Chromium browsers on Linux lock the sign-in with the desktop's keyring: KDE's wallet, or the Secret
+			// Service (GNOME, COSMIC, Cinnamon, XFCE ... all use gnome-keyring).
+			String desk = System.getenv().getOrDefault("XDG_CURRENT_DESKTOP", "").toUpperCase(Locale.ROOT);
+			keyring = desk.contains("KDE") ? "" : "+gnomekeyring";
+		}
+		return b.ytDlp() + keyring + ":" + dir;
 	}
 
 	/**
-	 * Signs in: with no name, or a Chromium browser's name, opens the sign-in window; with "firefox", reads Firefox's
-	 * sign-in. Progress shows in the remote and in chat.
+	 * True while the browser holds its sign-in locked: Chromium browsers on Windows do while they're open, and yt-dlp
+	 * can't read it then.
+	 */
+	private static boolean locked() {
+		Browser b = BROWSERS.get(browserName());
+		if (b == null || !Tools.WINDOWS || b.ytDlp().equals("firefox")) return false;
+		String dir = found(b);
+		if (dir == null) return false;
+		for (String f : new String[] { "Default/Network/Cookies", "Network/Cookies", "Default/Cookies", "Cookies" }) {
+			Path p = Path.of(dir, f);
+			if (!Files.isRegularFile(p)) continue;
+			try (FileChannel c = FileChannel.open(p, StandardOpenOption.READ)) {
+				return false;
+			} catch (IOException held) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** The yt-dlp arguments that sign in: from the browser, keeping the copy up to date; only the copy while it's locked. */
+	public static List<String> args() {
+		List<String> out = new ArrayList<>();
+		String b = spec();
+		if (b == null) return out;
+		boolean copyOnly = locked() && Files.isRegularFile(jar());
+		if (!copyOnly) out.addAll(List.of("--cookies-from-browser", b));
+		out.addAll(List.of("--cookies", jar().toString()));
+		return out;
+	}
+
+	/**
+	 * Signs in with a browser's YouTube sign-in: the one named, else the one chosen before, else the first found.
+	 * Progress shows in the remote and in chat.
 	 */
 	public static CompletableFuture<Boolean> signIn(String name) {
+		requests++;
 		String key = name == null ? "" : name.toLowerCase(Locale.ROOT).replace(" ", "");
 		CinemaMod.LOG.info("Sign-in requested ({})", key.isEmpty() ? "default" : key);
 		if (busy()) {
-			if (phase == Phase.WINDOW) Chat.say("The sign-in window is open: sign in to YouTube there, then close it.");
-			else Chat.say("Already signing in...");
+			Chat.say("Already signing in...");
 			return CompletableFuture.completedFuture(false);
 		}
-		if (key.equals("firefox")) {
-			if (!hasFirefox()) return failed("Couldn't find Firefox on this PC.");
-			return withFirefox();
-		}
-		Map<String, Path> found = SignInWindow.browsers();
-		if (!key.isEmpty() && !found.containsKey(key)) {
-			return failed("Couldn't find " + key + " on this PC." + (found.isEmpty() ? "" : " Try: " + String.join(", ", found.keySet()) + "."));
-		}
-		if (found.isEmpty()) {
-			if (hasFirefox()) return withFirefox();
-			return failed("The sign-in window needs Chrome, Edge, Brave or Chromium, and none were found. Install one, or sign in with Firefox.");
-		}
-		String which = key.isEmpty() ? found.keySet().iterator().next() : key;
-		return withWindow(which, found.get(which));
-	}
-
-	/** Closes the sign-in window and stops signing in. */
-	public static void cancel() {
-		if (phase != Phase.WINDOW) return;
-		cancelled = true;
+		List<String> found = browsers();
+		if (!key.isEmpty() && !BROWSERS.containsKey(key)) return failed("There's no browser called " + key + ". Try: " + String.join(", ", BROWSERS.keySet()) + ".");
+		if (!key.isEmpty() && !found.contains(key)) return failed("Couldn't find " + nice(key) + " on this PC. Is it installed, and have you opened it once?");
+		if (found.isEmpty()) return failed("Couldn't find a browser on this PC. Sign in to YouTube in Opera GX, Firefox, Edge, Chrome, Brave or Vivaldi first.");
+		String which = key.isEmpty() ? pick() : key;
+		if (DEV && Boolean.getBoolean("cinema.dev.signInDryRun")) return failed("Test run: would sign in with " + nice(which) + ".");
+		phase = Phase.CHECKING;
 		problem = "";
-		Process w = window;
-		if (w != null) w.descendants().forEach(ProcessHandle::destroy);
-		if (w != null) w.destroy();
-		Thread.ofVirtual().start(() -> SignInWindow.closeLeftovers(profile())); // also one Windows opened for us
+		Settings.set("youtube.browser", which);
+		Settings.set("youtube.verified", "false");
+		Settings.set("youtube.account", "");
+		CinemaMod.LOG.info("Signing in with {}'s YouTube sign-in", nice(which));
+		deleteOldWindowProfile();
+		Chat.say(Chat.text("Signing in with your " + nice(which) + " YouTube account...").append(Chat.gray(" (stays on this PC)")));
+		return Tools.ensure().thenApplyAsync(ok -> {
+			try {
+				if (ok == null || !ok) {
+					Chat.say(Chat.text("First, the mod needs its video tools. ").append(Chat.button("Install tools", "/tv tools install", "Download ffmpeg, yt-dlp and Deno (about 150 MB)")));
+					return fail("Signing in needs the video tools first.");
+				}
+				if (locked() && !Files.isRegularFile(jar())) {
+					return fail(nice(which) + " locks its sign-in while it's open. Close " + nice(which) + " once, then click Sign in again (you can open it again after).");
+				}
+				String who = whoAmI();
+				if (who == null) return false; // whoAmI said why
+				return finish(who);
+			} finally {
+				phase = Phase.IDLE;
+			}
+		}, YouTube.WORKER);
 	}
 
 	private static CompletableFuture<Boolean> failed(String message) {
@@ -182,71 +253,11 @@ public final class Login {
 		return false;
 	}
 
-	private static CompletableFuture<Boolean> withWindow(String which, Path exe) {
-		phase = Phase.WINDOW;
-		problem = "";
-		using = which;
-		cancelled = false;
-		CinemaMod.LOG.info("Opening the sign-in window with {} ({})", nice(which), exe);
-		Chat.say(Chat.text("A " + nice(which) + " window opened. Sign in to YouTube there, then close the window.").append(Chat.gray(" (stays on this PC)")));
-		return CompletableFuture.supplyAsync(() -> {
-			try {
-				Path profile = profile();
-				SignInWindow.closeLeftovers(profile);
-				long started = System.currentTimeMillis();
-				// the in-game test can go straight to the fallback (development runs only)
-				boolean skipDirect = DEV && Boolean.getBoolean("cinema.dev.openThroughWindows");
-				window = skipDirect ? null : SignInWindow.open(exe, profile);
-				boolean opened = !skipDirect && SignInWindow.waitOpened(profile, 12_000, () -> cancelled);
-				if (!opened && !cancelled && Tools.WINDOWS) {
-					Process w = window;
-					CinemaMod.LOG.warn("{} didn't open from the game ({}); asking Windows to open it", nice(which),
-							w == null ? "skipped for the test" : w.isAlive() ? "it is still starting" : "it quit with code " + w.exitValue());
-					SignInWindow.openThroughWindows(exe, profile);
-					opened = SignInWindow.waitOpened(profile, 15_000, () -> cancelled);
-				}
-				if (cancelled) {
-					Chat.say("Sign-in cancelled.");
-					return false;
-				}
-				if (!opened) return fail(nice(which) + " didn't open. Close it if it's stuck, then click Sign in again, or try /tv signin with another browser.");
-				CinemaMod.LOG.info("The sign-in window is open (after {} ms)", System.currentTimeMillis() - started);
-				boolean closed = SignInWindow.waitClosed(profile, () -> cancelled);
-				window = null;
-				if (!closed) {
-					if (cancelled) Chat.say("Sign-in cancelled.");
-					else fail("The sign-in window was open too long. Type /tv signin to try again.");
-					return false;
-				}
-				phase = Phase.SAVING;
-				List<SignInWindow.Cookie> cookies = SignInWindow.readCookies(exe, profile());
-				CinemaMod.LOG.info("Sign-in window closed: {} cookies, signed in: {}", cookies.size(), SignInWindow.signedIn(cookies));
-				if (!SignInWindow.signedIn(cookies)) return fail("Didn't see a YouTube sign-in in that window. Click Sign in, sign in to YouTube, then close the window.");
-				SignInWindow.save(cookies, jar());
-				return finish(which);
-			} catch (Exception e) {
-				CinemaMod.LOG.warn("The sign-in window failed", e);
-				return fail("The sign-in window didn't work (" + e.getMessage() + "). Type /tv signin to try again.");
-			} finally {
-				window = null;
-				phase = Phase.IDLE;
-			}
-		}, YouTube.WORKER);
-	}
-
-	/** The sign-in is saved: marks it signed in and, when the video tools are there, finds the account's name. */
-	private static boolean finish(String which) {
-		phase = Phase.CHECKING;
-		Settings.set("youtube.browser", which);
-		Settings.set("youtube.account", "");
+	/** The sign-in works: marks it signed in and keeps the account's name. */
+	private static boolean finish(String who) {
+		Settings.set("youtube.account", who);
 		Settings.set("youtube.verified", "true");
 		YouTube.forget();
-		String who = Tools.ready() ? whoAmI() : "";
-		if (who == null) {
-			Settings.set("youtube.verified", "false");
-			return false; // whoAmI said why
-		}
-		Settings.set("youtube.account", who);
 		Chat.say(Chat.text("Signed in" + (who.isEmpty() ? "" : " as " + who) + ". ").append(Chat.gray("Right-click a TV Block to open the remote.")));
 		return true;
 	}
@@ -256,8 +267,18 @@ public final class Login {
 		YouTube.Result r = YouTube.run(List.of("--flat-playlist", "-J", "--playlist-end", "1"), ":ytfav", 90);
 		if (r.json() == null) {
 			String low = r.error() == null ? "" : r.error().toLowerCase(Locale.ROOT);
+			String b = nice(browserName());
+			CinemaMod.LOG.warn("Sign-in check with {}: {}", b, r.error());
+			if (low.contains("could not copy") || low.contains("cookie database") || low.contains("permission denied")) {
+				fail(b + " locks its sign-in while it's open. Close " + b + " once, then click Sign in again (you can open it again after).");
+				return null;
+			}
+			if (low.contains("decrypt")) {
+				fail("Couldn't read " + b + "'s sign-in: newer " + b + " keeps it locked to itself. Sign in to YouTube in Opera GX or Firefox, then type /tv signin operagx or /tv signin firefox.");
+				return null;
+			}
 			if (low.contains("sign in") || low.contains("cookie") || low.contains("login")) {
-				fail(YouTube.explain(r.error(), "YouTube didn't accept that sign-in. Type /tv signin to try again."));
+				fail(YouTube.explain(r.error(), "YouTube didn't accept the sign-in from " + nice(browserName()) + ". Make sure you're signed in to YouTube there, then click Sign in again."));
 				return null;
 			}
 			CinemaMod.LOG.warn("Couldn't read the account name: {}", r.error());
@@ -272,50 +293,29 @@ public final class Login {
 		return "";
 	}
 
-	private static CompletableFuture<Boolean> withFirefox() {
-		phase = Phase.CHECKING;
-		problem = "";
-		using = "firefox";
-		CinemaMod.LOG.info("Signing in with Firefox's sign-in");
-		Chat.say(Chat.text("Signing in with your Firefox YouTube account...").append(Chat.gray(" (stays on this PC)")));
-		Settings.set("youtube.browser", "firefox");
-		Settings.set("youtube.verified", "false");
-		return Tools.ensure().thenApplyAsync(ok -> {
-			try {
-				if (ok == null || !ok) {
-					Chat.say(Chat.text("First, the mod needs its video tools. ").append(Chat.button("Install tools", "/tv tools install", "Download ffmpeg, yt-dlp and Deno (about 150 MB)")));
-					return fail("Signing in with Firefox needs the video tools first.");
-				}
-				YouTube.Result r = YouTube.run(List.of("--flat-playlist", "-J", "--playlist-end", "1"), ":ytfav", 90);
-				if (r.json() == null) return fail(YouTube.explain(r.error(), "Couldn't sign in. Make sure you're signed in to YouTube in Firefox, then try again."));
-				return finish("firefox");
-			} finally {
-				phase = Phase.IDLE;
-			}
-		}, YouTube.WORKER);
+	/** Earlier test versions kept a separate browser profile for a sign-in window; it isn't used any more. */
+	private static void deleteOldWindowProfile() {
+		Path old = Settings.folder().resolve("browser");
+		if (!Files.isDirectory(old)) return;
+		try (java.util.stream.Stream<Path> all = Files.walk(old)) {
+			for (Path f : all.sorted(java.util.Comparator.reverseOrder()).toList()) Files.deleteIfExists(f);
+		} catch (IOException | RuntimeException e) {
+			CinemaMod.LOG.warn("Couldn't delete the old sign-in window profile", e);
+		}
 	}
 
-	/** Forgets the sign-in: the saved copy and the sign-in window's profile. */
+	/** Forgets the sign-in: which browser, and the saved copy. Your browser itself stays signed in. */
 	public static void signOut() {
-		cancel();
 		Settings.set("youtube.browser", null);
 		Settings.set("youtube.account", null);
 		Settings.set("youtube.verified", null);
 		problem = "";
 		try {
 			Files.deleteIfExists(jar());
-			deleteTree(profile());
 		} catch (IOException e) {
-			CinemaMod.LOG.warn("Couldn't delete all of the sign-in", e);
+			CinemaMod.LOG.warn("Couldn't delete the saved sign-in", e);
 		}
 		YouTube.forget();
-		Chat.say("Signed out. Your sign-in on this PC was deleted.");
-	}
-
-	private static void deleteTree(Path dir) throws IOException {
-		if (!Files.exists(dir)) return;
-		try (Stream<Path> all = Files.walk(dir)) {
-			for (Path p : all.sorted(Comparator.reverseOrder()).toList()) Files.deleteIfExists(p);
-		}
+		Chat.say("Signed out. The mod's copy of your sign-in on this PC was deleted; your browser stays signed in.");
 	}
 }

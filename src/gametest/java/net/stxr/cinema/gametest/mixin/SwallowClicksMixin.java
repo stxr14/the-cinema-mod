@@ -9,7 +9,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * For -Pclicktest: swallows every click just before the open screen would get it, the way Essential's overlays can.
- * Or swallows the whole mouse event. The remote must still work.
+ * The remote must still work.
  */
 @Mixin(MouseHandler.class)
 public abstract class SwallowClicksMixin {

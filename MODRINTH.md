@@ -55,7 +55,7 @@
 1. Install **Fabric Loader** and **Fabric API** for Minecraft 26.4, and drop the mod into your `mods` folder.
 2. Craft TV Blocks (4 black concrete, 4 glass panes, 1 redstone dust makes 2) or take them from the creative menu.
 3. Place a wall of them, facing you.
-4. Right-click the screen and click **Sign in** (or run `/tv signin`). A window of your browser opens: sign in to YouTube there, then close it. Chrome, Edge, Brave and Chromium work, and Firefox users can run `/tv signin firefox` instead.
+4. Be signed in to YouTube in your browser, then right-click the screen and click **Sign in** (or run `/tv signin`). The mod uses that sign-in. Opera GX, Opera, Firefox, Edge, Chrome, Brave and Vivaldi work; pick one with `/tv signin <browser>`.
 5. Pick a video.
 
 ## ⌨️ Commands
@@ -79,7 +79,7 @@ Commands act on the screen you're looking at, or the nearest one.
 **Remote shortcuts:** `Space` or `K` play/pause · `←`/`J` back 10 s · `→`/`L` forward 10 s · `Enter` search · `Esc` close
 
 ## 🔒 Privacy & downloads
-- **Your sign-in stays on your PC.** You sign in on Google's own page, in a separate window of your browser with its own profile (in `.minecraft/cinema/browser`), so the mod never sees your password or your everyday browsing. When you close it, the mod keeps the YouTube sign-in in `.minecraft/cinema/youtube-login.txt` and uses it only to talk to YouTube. `/tv signout` deletes both.
+- **Your sign-in stays on your PC.** yt-dlp reads your browser's YouTube sign-in on your own PC; the mod never sees your password. It keeps a copy of that browser's cookies in `.minecraft/cinema/youtube-login.txt` (Opera, Chrome and the like lock their sign-in while they're open, so the copy is used then) and uses it only to talk to YouTube. `/tv signout` deletes the copy; your browser stays signed in.
 - **Video tools, only with your OK.** To play video the mod needs three free programs: **ffmpeg**, **yt-dlp** and **Deno**. If they're already installed it uses yours. If not, the first time you play something it asks before downloading them (about 150 MB) from yt-dlp's and Deno's own GitHub releases, and the BtbN ffmpeg builds that ffmpeg.org links to, into `.minecraft/cinema/tools`. Say no and nothing is downloaded. `/tv tools` shows what it found.
 
 ## 📝 Notes

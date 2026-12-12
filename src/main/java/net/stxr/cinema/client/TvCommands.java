@@ -109,7 +109,7 @@ public final class TvCommands {
 
 	private static boolean needSignIn() {
 		if (Login.signedIn()) return false;
-		Chat.say(Chat.text("Sign in to YouTube first. ").append(Chat.button("Sign in", "/tv signin", "Sign in to YouTube in a window of your browser (stays on this PC)")));
+		Chat.say(Chat.text("Sign in to YouTube first. ").append(Chat.button("Sign in", "/tv signin", "Use the YouTube sign-in from your browser (stays on this PC)")));
 		return true;
 	}
 

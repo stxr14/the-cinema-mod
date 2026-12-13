@@ -57,7 +57,19 @@ final class Gallery {
 				if (!mc.gui.hud.isHidden()) mc.gui.hud.toggle();
 			});
 			BlockPos cinema = ctx.computeOnClient(mc -> Screens.at(mc.level, new BlockPos(0, 105, 21)).orElseThrow().anchor());
-			play(ctx, cinema, 72);
+			command(ctx, "tv play " + VIDEO);
+			ctx.waitFor(mc -> { // the loading screen, once its card has been painted
+				Playback p = Playbacks.get(cinema);
+				return p != null && p.wheel() != null;
+			}, 20 * 30);
+			ctx.waitTicks(4);
+			ctx.takeScreenshot("gallery-5-loading");
+			waitPlaying(ctx, cinema);
+			command(ctx, "tv seek 72");
+			ctx.waitFor(mc -> {
+				Playback p = Playbacks.get(cinema);
+				return p != null && (p.problem() != null || p.clock() > 73);
+			}, 20 * 90);
 			ctx.waitTicks(40);
 			ctx.takeScreenshot("gallery-1-cinema");
 			ctx.runOnClient(mc -> {
@@ -70,6 +82,9 @@ final class Gallery {
 			ctx.getInput().setCursorPos(-10, -10);
 			ctx.waitTicks(5);
 			ctx.takeScreenshot("gallery-2-remote");
+			ctx.runOnClient(mc -> ((RemoteScreen) mc.gui.screen()).showSettingsForTests());
+			ctx.waitTicks(20);
+			ctx.takeScreenshot("gallery-4-settings");
 			ctx.setScreen(() -> null);
 			command(ctx, "tv stop");
 

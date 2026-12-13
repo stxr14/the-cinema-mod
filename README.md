@@ -7,11 +7,13 @@ Watch YouTube on real-pixel TV screens in your singleplayer Minecraft world. A F
 - **TV Blocks** merge into one screen of any size (up to 1024 blocks).
 - **Real resolution** video (up to 4K) with frame pacing locked to the audio, and 3D sound from the screen.
 - **Your YouTube account**: Home, Subscriptions, Liked, Watch Later, History and search.
-- **A remote** with thumbnails, a queue and a player bar, plus every control under `/tv`.
+- **A remote** with thumbnails, a queue, a player bar and a settings page for quality (480p to 4K) and frame rate, plus every control under `/tv`.
+- **Instant pause and resume**, and a loading screen on the TV with a wheel drawn at your frame rate.
 - Each screen saves its video, position, volume and queue with the world.
 
 <p align="center"><img src="gallery/1-home-cinema.jpg" alt="A 16 x 9 home cinema screen playing a film"></p>
-<p align="center"><img src="gallery/2-remote.jpg" width="49%" alt="The remote"> <img src="gallery/3-living-room.jpg" width="49%" alt="A 7 x 4 TV in a living room"></p>
+<p align="center"><img src="gallery/2-remote.jpg" width="49%" alt="The remote"> <img src="gallery/3-settings.jpg" width="49%" alt="The remote's settings: quality and frame rate"></p>
+<p align="center"><img src="gallery/4-living-room.jpg" width="49%" alt="A 7 x 4 TV in a living room"> <img src="gallery/5-loading.jpg" width="49%" alt="The TV's loading screen"></p>
 
 The Modrinth page text and listing details are in [MODRINTH.md](MODRINTH.md), and the release notes in [CHANGELOG.md](CHANGELOG.md).
 
@@ -19,7 +21,7 @@ The Modrinth page text and listing details are in [MODRINTH.md](MODRINTH.md), an
 
 1. Install [Fabric Loader](https://fabricmc.net/) 0.20.1+ for Minecraft 26.4 and [Fabric API](https://modrinth.com/mod/fabric-api).
 2. Put `the-cinema-mod-1.0.0+26.4.jar` in your `mods` folder.
-3. In a world: place some TV Blocks, right-click them and click **Sign in**: sign in to YouTube in the window that opens, then close it.
+3. Be signed in to YouTube in your browser. In a world, place some TV Blocks, right-click them and click **Sign in**: the mod uses your browser's YouTube sign-in.
 
 The mod needs ffmpeg, yt-dlp and Deno. It uses them from your PATH if they're there, and otherwise offers to download
 them into `.minecraft/cinema/tools` (only after you agree): yt-dlp's and Deno's own GitHub releases, and the BtbN ffmpeg builds that ffmpeg.org links to.

@@ -3,7 +3,7 @@
 ## v1.0.0: first release
 
 **TV Block**
-- A new block in the Functional Blocks tab and `/give`, with a crafting recipe (4 black concrete, 4 glass panes, 1 redstone dust makes 2)
+- A new block in the Functional Blocks tab and `/give`, with a crafting recipe (4 black concrete, 4 glass panes and 1 redstone dust make 2)
 - Blocks side by side merge into one screen, any size up to 1024 blocks, with a thin bezel round the whole wall
 
 **Playback**
@@ -34,4 +34,5 @@
 
 **Install**
 - Fabric mod for Minecraft 26.4, singleplayer only. Requires Fabric API
+- Works alongside Sodium, Iris and Essential
 - ffmpeg, yt-dlp and Deno are used if installed, or downloaded with your OK the first time you play

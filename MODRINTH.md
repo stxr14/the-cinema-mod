@@ -6,7 +6,7 @@
   Name:          The Cinema Mod
   URL slug:      the-cinema-mod
   Type:          Mod
-  Summary:       Watch YouTube on real-pixel TV screens in singleplayer. Build a wall of TV Blocks, sign in with your YouTube account, and play your feeds, searches and queue in up to 4K with 3D sound.
+  Summary:       Watch YouTube on real-pixel TV screens in singleplayer. Build a wall of TV Blocks, sign in with your browser's YouTube account, and play your feeds, searches and queue in up to 4K with 3D sound.
   Icon:          art/logo-512.png
   Loaders:       Fabric
   Versions:      26.4
@@ -21,15 +21,17 @@
   Dependencies:  (on the version upload page, "Add dependency")
                    Fabric API -> Required
   Gallery:       the screenshots in gallery/, in order:
-                   1-home-cinema.jpg   "Home cinema"     A 16 x 9 block screen in a theater (featured)
-                   2-remote.jpg        "The remote"      Search, thumbnails, queue and the player bar
-                   3-living-room.jpg   "Living room TV"  A 7 x 4 TV on a wall
+                   1-home-cinema.jpg   "Home cinema"     A 16 x 9 screen of TV Blocks in a theater (featured)
+                   2-remote.jpg        "The remote"      Search, thumbnails, the queue and the player bar
+                   3-settings.jpg      "Settings"        Pick the quality (480p to 4K) and frame rate
+                   4-living-room.jpg   "Living room TV"  A 7 x 4 TV on a wall
+                   5-loading.jpg       "Loading screen"  What a screen shows while a video starts
 -->
 
 <!-- PAGE -->
 # 🎬 The Cinema Mod
 
-**Watch YouTube on real TV screens in your singleplayer world.** Build a wall of TV Blocks, sign in with your YouTube account, and play anything: your Home feed, subscriptions, liked videos, Watch Later or a search. It plays at full resolution with smooth frame pacing and 3D sound.
+**Watch YouTube on real TV screens in your singleplayer world.** Build a wall of TV Blocks, sign in with the YouTube account in your browser, and play anything: your Home feed, subscriptions, liked videos, Watch Later or a search. Video plays at full resolution, smoothly paced to the sound, and the sound comes from the screen.
 
 ![A home cinema playing a film](https://raw.githubusercontent.com/stxr14/the-cinema-mod/main/gallery/1-home-cinema.jpg)
 
@@ -37,26 +39,38 @@
 
 ### The screen
 - **TV Block**: a new block in the Functional Blocks tab and `/give`. Place several side by side and they **merge into one big screen**, any size up to 1024 blocks.
-- **Real pixels**: video is drawn at its real resolution (up to 4K), not as blocky map art. *Auto* quality matches your monitor, or pick 480p to 4K and 24 to 60 fps in the remote's Settings. Changes apply straight away.
+- **Real pixels**: video is drawn at its real resolution, up to 4K, not as blocky map art.
 - **3D sound**: the audio comes from the screen and pans as you walk around it.
+- **A proper loading screen**: while a video starts, the screen shows its thumbnail, title and a smooth spinning wheel.
 
 ### Your YouTube
-- **Home, Subscriptions, Liked, Watch Later and History** come straight from your account.
-- **The remote**: right-click a TV for a full remote. Browse with thumbnails, search, build a queue, and use the player bar to play, pause, seek, change the volume and turn autoplay on or off. The game keeps running behind it.
+- **Home, Subscriptions, Liked, Watch Later and History**, straight from your account, plus search.
+- **The remote**: right-click a TV for a full remote. Browse with thumbnails, build a queue, and use the player bar to play, pause, seek, change the volume and turn autoplay on or off. The game keeps running behind it.
+
+![The remote](https://raw.githubusercontent.com/stxr14/the-cinema-mod/main/gallery/2-remote.jpg)
+
+### You're in control
+- **Quality and frame rate**: *Auto* matches your monitor, or pick 480p, 720p, 1080p, 1440p or 4K and 24, 30 or 60 fps in the remote's Settings. Changes apply straight away, without losing your place.
+- **Instant pause**: pausing and playing again is instant, and changing the volume or the queue never interrupts the video.
+- **Light on your game**: frames go straight from the video decoder to your graphics card.
 
 ### Made for worlds
 - **Remembers everything**: each screen saves its video, position, volume and queue with the world. Reload and it picks up where you left off.
-- **Pauses with the game**: press Esc and the movie pauses. Playing again is instant.
+- **Pauses with the game**: press Esc and the movie pauses.
 - **`/tv` commands** for everything (see below).
 
 ## 📦 Getting started
 **Requires [Fabric API](https://modrinth.com/mod/fabric-api).**
 
 1. Install **Fabric Loader** and **Fabric API** for Minecraft 26.4, and drop the mod into your `mods` folder.
-2. Craft TV Blocks (4 black concrete, 4 glass panes, 1 redstone dust makes 2) or take them from the creative menu.
+2. Craft TV Blocks (4 black concrete, 4 glass panes and 1 redstone dust make 2) or take them from the creative menu.
 3. Place a wall of them, facing you.
-4. Be signed in to YouTube in your browser, then right-click the screen and click **Sign in** (or run `/tv signin`). The mod uses that sign-in. If your browser has it locked (Opera, Brave and Vivaldi do while open), the mod closes the browser for a few seconds, the way its X button would, and reopens it with your tabs. Opera GX, Opera, Firefox, Edge, Chrome, Brave and Vivaldi work; pick one with `/tv signin <browser>`.
+4. Be signed in to YouTube in your browser. Then right-click the screen and click **Sign in** (or run `/tv signin`). Opera GX, Opera, Firefox, Edge, Chrome, Brave and Vivaldi work; pick one with `/tv signin <browser>`.
 5. Pick a video.
+
+The first time you play something, the mod asks to download the free video tools it needs (see *Privacy & downloads*).
+
+> **Opera, Brave or Vivaldi?** They lock their sign-in while they're open. The first time you sign in, the mod closes the browser for a few seconds, the way its X button would, and reopens it with your tabs. After that it doesn't need to.
 
 ## ⌨️ Commands
 
@@ -80,13 +94,13 @@ Commands act on the screen you're looking at, or the nearest one.
 **Remote shortcuts:** `Space` or `K` play/pause · `←`/`J` back 10 s · `→`/`L` forward 10 s · `Enter` search · `Esc` close
 
 ## 🔒 Privacy & downloads
-- **Your sign-in stays on your PC.** yt-dlp reads your browser's YouTube sign-in on your own PC; the mod never sees your password. It keeps a copy of that browser's cookies in `.minecraft/cinema/youtube-login.txt` (Opera, Chrome and the like lock their sign-in while they're open, so the copy is used then) and uses it only to talk to YouTube. `/tv signout` deletes the copy; your browser stays signed in.
+- **Your sign-in stays on your PC.** yt-dlp reads your browser's YouTube sign-in on your own PC; the mod never sees your password. It keeps a copy of that browser's cookies in `.minecraft/cinema/youtube-login.txt` (for when the browser has them locked) and uses it only to talk to YouTube. `/tv signout` deletes the copy; your browser stays signed in.
 - **Video tools, only with your OK.** To play video the mod needs three free programs: **ffmpeg**, **yt-dlp** and **Deno**. If they're already installed it uses yours. If not, the first time you play something it asks before downloading them (about 150 MB) from yt-dlp's and Deno's own GitHub releases, and the BtbN ffmpeg builds that ffmpeg.org links to, into `.minecraft/cinema/tools`. Say no and nothing is downloaded. `/tv tools` shows what it found.
 
 ## 📝 Notes
-- **Singleplayer only.** It's a client mod. On multiplayer servers it does nothing, and `/tv` stays free for the server's own commands.
-- Works with Sodium and Iris.
-- Requires Minecraft 26.4 · Fabric Loader 0.20.1+ · Fabric API · Windows or Linux.
+- **Singleplayer only.** On multiplayer servers it does nothing, and `/tv` stays free for the server's own commands.
+- Works alongside Sodium, Iris and Essential.
+- Requires Minecraft 26.4 · Fabric Loader 0.20.1+ · Fabric API · Java 25+ · Windows or Linux.
 - Not affiliated with YouTube or Google.
 
 ## 💻 Open source

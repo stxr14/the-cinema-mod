@@ -52,13 +52,22 @@ public final class Settings {
 		save();
 	}
 
-	/** Tallest picture to decode: 0 means "as tall as the monitor, up to 1440". */
-	public static int quality() {
+	/** The picture heights the player can pick (0 is auto). */
+	public static final int[] QUALITIES = { 0, 480, 720, 1080, 1440, 2160 };
+	/** The frame rates the player can pick (0 is auto: the video's own, up to the monitor's). */
+	public static final int[] FRAME_RATES = { 0, 24, 30, 60 };
+
+	private static int number(String key) {
 		try {
-			return Integer.parseInt(get("quality", "0"));
+			return Integer.parseInt(get(key, "0"));
 		} catch (NumberFormatException e) {
 			return 0;
 		}
+	}
+
+	/** Tallest picture to decode: 0 means auto (the monitor's height, from 720 up to 1080). */
+	public static int quality() {
+		return number("quality");
 	}
 
 	public static int effectiveQuality() {
@@ -66,11 +75,21 @@ public final class Settings {
 		if (q > 0) return q;
 		try {
 			var mode = Minecraft.getInstance().getWindow().getActiveVideoMode();
-			if (mode != null) return Math.max(720, Math.min(1440, mode.getHeight()));
+			if (mode != null) return Math.max(720, Math.min(1080, mode.getHeight()));
 		} catch (RuntimeException ignored) {
 			// no monitor info
 		}
 		return 1080;
+	}
+
+	/** Most pictures a second to show: 0 means auto. */
+	public static int fps() {
+		return number("fps");
+	}
+
+	/** "1080p", "4K", "Auto"... */
+	public static String qualityName(int q) {
+		return q == 0 ? "Auto" : q == 2160 ? "4K" : q + "p";
 	}
 
 	public static boolean toolsAllowed() {

@@ -6,6 +6,7 @@ import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.device.GpuDevice;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTexture;
+import java.nio.ByteBuffer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.ExternalTextureProvider;
 import net.minecraft.client.renderer.texture.TextureHandle;
@@ -24,9 +25,14 @@ public final class VideoTexture implements AutoCloseable {
 	private boolean closed;
 
 	public VideoTexture(int width, int height) {
+		this(width, height, true);
+	}
+
+	/** Without its own pixels in memory, it's filled straight from a buffer with {@link #upload(ByteBuffer)}. */
+	public VideoTexture(int width, int height, boolean ownPixels) {
 		this.width = width;
 		this.height = height;
-		pixels = new NativeImage(width, height, false);
+		pixels = ownPixels ? new NativeImage(width, height, false) : null;
 		GpuDevice device = RenderSystem.getDevice();
 		GpuTexture tex = device.createTexture(() -> "The Cinema Mod", 5, GpuFormat.RGBA8_UNORM, width, height, 1, 1); // 5: copy into + sample
 		gpu = new TextureResources(tex, device.createTextureView(tex), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
@@ -38,6 +44,11 @@ public final class VideoTexture implements AutoCloseable {
 
 	public void upload() {
 		if (!closed) pixels.writeToGpuTexture(RenderSystem.getDevice().createCommandEncoder(), gpu.texture());
+	}
+
+	/** Copies a whole picture (RGBA, width x height) to the graphics card. The buffer can be reused straight after. */
+	public void upload(ByteBuffer rgba) {
+		if (!closed) RenderSystem.getDevice().createCommandEncoder().writeToTexture(gpu.texture(), rgba, 0, 0, 0, 0, width, height);
 	}
 
 	public void register(Identifier id) {
@@ -53,7 +64,7 @@ public final class VideoTexture implements AutoCloseable {
 	public void close() {
 		if (closed) return;
 		closed = true;
-		pixels.close();
+		if (pixels != null) pixels.close();
 		gpu.close();
 	}
 }

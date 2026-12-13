@@ -12,6 +12,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import net.minecraft.client.Minecraft;
@@ -21,7 +22,7 @@ import net.stxr.cinema.client.play.VideoTexture;
 import org.lwjgl.system.MemoryUtil;
 
 /** Video thumbnails for the remote, fetched in the background and kept (the most recent 256) as textures. */
-final class Thumbs {
+public final class Thumbs {
 	private static final int MAX = 256;
 	private static final HttpClient HTTP = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).connectTimeout(Duration.ofSeconds(10)).build();
 	private static final ExecutorService FETCH = Executors.newFixedThreadPool(4, r -> {
@@ -34,6 +35,26 @@ final class Thumbs {
 	private static int serial;
 
 	private Thumbs() {}
+
+	private static final Map<String, CompletableFuture<BufferedImage>> pictures = new LinkedHashMap<>(16, 0.75f, true);
+
+	/** The thumbnail as a picture (for a screen's loading card), or null if there's none. Any thread. */
+	public static synchronized CompletableFuture<BufferedImage> picture(String videoId) {
+		CompletableFuture<BufferedImage> f = pictures.get(videoId);
+		if (f != null) return f;
+		f = CompletableFuture.supplyAsync(() -> {
+			try {
+				HttpResponse<byte[]> res = HTTP.send(HttpRequest.newBuilder(URI.create("https://i.ytimg.com/vi/" + videoId + "/mqdefault.jpg"))
+						.timeout(Duration.ofSeconds(15)).build(), HttpResponse.BodyHandlers.ofByteArray());
+				return res.statusCode() == 200 ? ImageIO.read(new ByteArrayInputStream(res.body())) : null;
+			} catch (Exception e) {
+				return null;
+			}
+		}, FETCH);
+		pictures.put(videoId, f);
+		if (pictures.size() > 12) pictures.remove(pictures.keySet().iterator().next());
+		return f;
+	}
 
 	/** The thumbnail's texture, or null while it loads. Client thread. */
 	static Identifier get(String videoId) {

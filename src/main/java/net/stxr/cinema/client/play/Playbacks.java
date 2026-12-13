@@ -82,7 +82,11 @@ public final class Playbacks {
 			Playback p = active.computeIfAbsent(s.anchor(), a -> new Playback(a, s));
 			p.sync(be.state, s);
 			if (p.tick(mc, paused)) ClientControl.next(s.anchor(), false);
-			else if (save && p.playing()) ClientControl.savePosition(s.anchor(), p.clock());
+			else if (save && p.playing()) {
+				double at = p.clock();
+				p.markSaved(at);
+				ClientControl.savePosition(s.anchor(), at);
+			}
 			if (p.playing()) LIVE.put(new Spot(mc.level.dimension(), s.anchor()), p.clock());
 		}
 	}
@@ -100,6 +104,11 @@ public final class Playbacks {
 			s.ifPresent(found::add);
 		}
 		return List.copyOf(found);
+	}
+
+	/** After the quality or frame rate changed: every screen starts again where it is, with the new settings. */
+	public static void reloadAll() {
+		for (Playback p : active.values()) p.reload();
 	}
 
 	public static void closeAll() {

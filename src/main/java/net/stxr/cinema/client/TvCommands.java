@@ -82,8 +82,12 @@ public final class TvCommands {
 				.then(Commands.literal("remote").executes(c -> withScreen(c, (level, s) -> openRemote(s, null))))
 				.then(Commands.literal("quality").executes(c -> quality(null))
 						.then(Commands.argument("lines", StringArgument.word())
-								.suggests(SuggestLiteralString.suggestLiteral("auto", "720", "1080", "1440", "2160"))
+								.suggests(SuggestLiteralString.suggestLiteral("auto", "480", "720", "1080", "1440", "2160"))
 								.executes(c -> quality(StringArgument.getString(c, "lines")))))
+				.then(Commands.literal("fps").executes(c -> fps(null))
+						.then(Commands.argument("rate", StringArgument.word())
+								.suggests(SuggestLiteralString.suggestLiteral("auto", "24", "30", "60"))
+								.executes(c -> fps(StringArgument.getString(c, "rate")))))
 				.then(Commands.literal("info").executes(c -> info(c)))
 				.then(Commands.literal("tools").executes(c -> tools(false)).then(Commands.literal("install").executes(c -> tools(true)))));
 	}
@@ -124,7 +128,8 @@ public final class TvCommands {
 				{ "/tv volume <0-100>", "screen volume" },
 				{ "/tv queue <link or words>", "add to the queue (list, clear)" },
 				{ "/tv autoplay <true|false>", "play the queue by itself" },
-				{ "/tv quality <auto|720|1080|1440|2160>", "picture sharpness" },
+				{ "/tv quality <auto|480|720|1080|1440|2160>", "picture sharpness" },
+				{ "/tv fps <auto|24|30|60>", "most frames a second" },
 				{ "/tv signin, signout, account", "your YouTube sign-in" },
 				{ "/tv info, tools", "what's playing, video tools" } };
 		for (String[] l : lines) {
@@ -250,18 +255,47 @@ public final class TvCommands {
 	private static int quality(String lines) {
 		if (lines == null) {
 			int q = Settings.quality();
-			Chat.say("Quality: " + (q == 0 ? "auto (" + Settings.effectiveQuality() + "p on this monitor)" : q + "p") + ". Change it with /tv quality <auto|720|1080|1440|2160>.");
+			Chat.say("Quality: " + (q == 0 ? "auto (" + Settings.effectiveQuality() + "p on this monitor)" : Settings.qualityName(q)) + ". Change it with /tv quality <auto|480|720|1080|1440|2160>.");
 			return 1;
 		}
-		String v = lines.equalsIgnoreCase("auto") ? "0" : lines.replace("p", "");
-		if (!List.of("0", "720", "1080", "1440", "2160").contains(v)) {
-			Chat.error("Pick auto, 720, 1080, 1440 or 2160.");
+		String v = lines.equalsIgnoreCase("auto") ? "0" : lines.equalsIgnoreCase("4k") ? "2160" : lines.replace("p", "");
+		if (!List.of("0", "480", "720", "1080", "1440", "2160").contains(v)) {
+			Chat.error("Pick auto, 480, 720, 1080, 1440 or 2160.");
 			return 0;
 		}
-		Settings.set("quality", v);
-		YouTube.forget();
-		Chat.say("Quality set to " + (v.equals("0") ? "auto" : v + "p") + ". It applies to the next video you play.");
+		setQuality(Integer.parseInt(v));
+		Chat.say("Quality set to " + Settings.qualityName(Settings.quality()) + ".");
 		return 1;
+	}
+
+	private static int fps(String rate) {
+		if (rate == null) {
+			int f = Settings.fps();
+			Chat.say("Frame rate: " + (f == 0 ? "auto (the video's own)" : "up to " + f) + ". Change it with /tv fps <auto|24|30|60>.");
+			return 1;
+		}
+		String v = rate.equalsIgnoreCase("auto") ? "0" : rate;
+		if (!List.of("0", "24", "30", "60").contains(v)) {
+			Chat.error("Pick auto, 24, 30 or 60.");
+			return 0;
+		}
+		setFps(Integer.parseInt(v));
+		Chat.say("Frame rate set to " + (v.equals("0") ? "auto" : "up to " + v) + ".");
+		return 1;
+	}
+
+	/** Changes the picture height and starts every playing screen again where it is, at the new quality. */
+	public static void setQuality(int q) {
+		if (q == Settings.quality()) return;
+		Settings.set("quality", String.valueOf(q));
+		YouTube.forget();
+		Minecraft.getInstance().execute(Playbacks::reloadAll); // commands run on the server thread
+	}
+
+	public static void setFps(int f) {
+		if (f == Settings.fps()) return;
+		Settings.set("fps", String.valueOf(f));
+		Minecraft.getInstance().execute(Playbacks::reloadAll); // commands run on the server thread
 	}
 
 	private static int info(CommandContext<CommandSourceStack> c) {

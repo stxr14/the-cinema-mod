@@ -37,7 +37,7 @@
 
 ### The screen
 - **TV Block**: a new block in the Functional Blocks tab and `/give`. Place several side by side and they **merge into one big screen**, any size up to 1024 blocks.
-- **Real pixels**: video is drawn at its real resolution (up to 4K), not as blocky map art. *Auto* quality matches your monitor.
+- **Real pixels**: video is drawn at its real resolution (up to 4K), not as blocky map art. *Auto* quality matches your monitor, or pick 480p to 4K and 24 to 60 fps in the remote's Settings. Changes apply straight away.
 - **3D sound**: the audio comes from the screen and pans as you walk around it.
 
 ### Your YouTube
@@ -46,7 +46,7 @@
 
 ### Made for worlds
 - **Remembers everything**: each screen saves its video, position, volume and queue with the world. Reload and it picks up where you left off.
-- **Pauses with the game**: press Esc and the movie pauses.
+- **Pauses with the game**: press Esc and the movie pauses. Playing again is instant.
 - **`/tv` commands** for everything (see below).
 
 ## 📦 Getting started
@@ -70,7 +70,8 @@
 | `/tv volume <0-100>` | The screen's volume |
 | `/tv queue <link or words>` · `list` · `clear` | Manage the queue |
 | `/tv autoplay <true/false>` | Play the queue by itself |
-| `/tv quality <auto/720/1080/1440/2160>` | Picture sharpness |
+| `/tv quality <auto/480/720/1080/1440/2160>` | Picture sharpness |
+| `/tv fps <auto/24/30/60>` | Most frames a second |
 | `/tv signin [browser]` · `signout` · `account` | Your YouTube sign-in |
 | `/tv info` · `tools` | What's playing, and the video tools |
 

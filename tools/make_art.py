@@ -87,7 +87,7 @@ def block_textures():
 
 ICONS = ["home", "search", "subs", "liked", "later", "history", "queue", "play",
          "pause", "stop", "next", "volume", "mute", "autoplay", "plus", "user",
-         "close", "tv", "check", "download"]
+         "close", "tv", "check", "download", "gear", "refresh"]
 CELL, BIG = 32, 128  # drawn 4x larger, then scaled down for smooth edges
 
 
@@ -166,6 +166,19 @@ def icon(name):
         line((48, 12), (64, 28), (80, 12))
     elif name == "check":
         line((24, 66), (52, 94), (104, 34))
+    elif name == "gear":
+        for k in range(8):  # eight teeth round a ring
+            a = k * math.pi / 4
+            cx, cy = 64 + math.cos(a) * 44, 64 + math.sin(a) * 44
+            d.polygon([(cx + math.cos(a + s) * 12 - math.cos(a) * 10, cy + math.sin(a + s) * 12 - math.sin(a) * 10)
+                       for s in (-math.pi / 2, math.pi / 2)] +
+                      [(cx + math.cos(a + s) * 9 + math.cos(a) * 6, cy + math.sin(a + s) * 9 + math.sin(a) * 6)
+                       for s in (math.pi / 2, -math.pi / 2)], fill=W)
+        d.ellipse((24, 24, 104, 104), fill=W)
+        d.ellipse((48, 48, 80, 80), fill=(0, 0, 0, 0))
+    elif name == "refresh":
+        d.arc((24, 24, 104, 104), start=-60, end=250, fill=W, width=w)
+        d.polygon([(100, 14), (106, 50), (72, 42)], fill=W)
     elif name == "download":
         line((64, 18), (64, 82))
         line((38, 58), (64, 84), (90, 58))
@@ -301,4 +314,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    import sys
+    if sys.argv[1:] == ["icons"]:
+        icon_atlas()  # only the remote's icons
+    else:
+        main()

@@ -14,6 +14,7 @@ import net.minecraft.core.BlockPos;
 import net.stxr.cinema.block.Screen;
 import net.stxr.cinema.block.Screens;
 import net.stxr.cinema.block.TvBlockEntity;
+import net.stxr.cinema.client.TvCommands;
 import net.stxr.cinema.client.play.Playback;
 import net.stxr.cinema.client.play.Playbacks;
 import net.stxr.cinema.client.ui.RemoteScreen;
@@ -76,6 +77,8 @@ public class CinemaClientTest implements FabricClientGameTest {
 			ctx.takeScreenshot("cinema-1-idle-wall");
 
 			command(ctx, "tv play " + VIDEO);
+			ctx.waitTicks(16);
+			ctx.takeScreenshot("cinema-1b-tv-loading");
 			ctx.waitFor(mc -> {
 				Playback pb = Playbacks.get(anchor);
 				return pb != null && (pb.problem() != null || (!pb.loading() && pb.playing()));
@@ -96,10 +99,43 @@ public class CinemaClientTest implements FabricClientGameTest {
 			ctx.waitTicks(30);
 			check(ctx.computeOnClient(mc -> pb.playing()), "closing the pause menu resumes it");
 
+			// Pause, then play again: ffmpeg waits behind a held sound card, so it's instant and from the same spot.
+			command(ctx, "tv pause");
+			ctx.waitTicks(6);
+			check(!ctx.computeOnClient(mc -> pb.playing()), "/tv pause pauses");
+			double pausedAt = ctx.computeOnClient(mc -> pb.clock());
+			ctx.waitTicks(40);
+			double still = ctx.computeOnClient(mc -> pb.clock());
+			check(Math.abs(still - pausedAt) < 0.05, "a paused video stays put (" + pausedAt + " -> " + still + ")");
+			long asked = System.nanoTime();
+			command(ctx, "tv resume");
+			ctx.waitFor(mc -> pb.playing() && pb.clock() > still + 0.05, 20 * 15);
+			double took = (System.nanoTime() - asked) / 1e9;
+			double resumedAt = ctx.computeOnClient(mc -> pb.clock());
+			check(took < 1.0, "playing again is instant (" + String.format("%.2f", took) + " s)");
+			check(resumedAt - still < 1.5, "and carries on from the same spot (" + still + " -> " + resumedAt + ")");
+
+			// The volume (like the queue) changes the screen's state, but mustn't restart the video.
+			double before = ctx.computeOnClient(mc -> pb.clock());
+			command(ctx, "tv volume 60");
+			ctx.waitTicks(20);
+			double after = ctx.computeOnClient(mc -> pb.clock());
+			check(after > before + 0.6 && pb.playing(), "changing the volume doesn't restart the video (" + before + " -> " + after + ")");
+
 			command(ctx, "tv seek 0:12");
 			ctx.waitTicks(60);
 			double seeked = ctx.computeOnClient(mc -> pb.clock());
 			check(seeked >= 12 && seeked < 16, "/tv seek 0:12 jumps there (" + seeked + " s)");
+
+			// A new quality applies straight away, from the same spot.
+			double q0 = ctx.computeOnClient(mc -> pb.clock());
+			ctx.runOnClient(mc -> TvCommands.setQuality(720));
+			ctx.waitTicks(10);
+			ctx.waitFor(mc -> pb.problem() != null || (!pb.loading() && pb.playing() && !pb.stats().isEmpty()), 20 * 90);
+			String stats = ctx.computeOnClient(mc -> pb.stats());
+			check(stats.startsWith("1280 x 960"), "/tv quality 720 applies straight away (" + stats + ")");
+			check(ctx.computeOnClient(mc -> pb.clock()) >= q0, "from the same spot");
+			ctx.runOnClient(mc -> TvCommands.setQuality(0));
 
 			command(ctx, "tv queue " + VIDEO);
 			ctx.waitTicks(5);
@@ -108,6 +144,8 @@ public class CinemaClientTest implements FabricClientGameTest {
 
 			ctx.runOnClient(mc -> RemoteScreen.open(anchor, "minecraft trailer"));
 			ctx.waitForScreen(RemoteScreen.class);
+			ctx.waitTicks(8);
+			ctx.takeScreenshot("cinema-3a-remote-loading");
 			ctx.waitTicks(20 * 12);
 			ctx.takeScreenshot("cinema-3-remote-search");
 			// A smaller GUI scale gives the remote the roomy layout (resizing the test window itself crashes 26.4's renderer).
@@ -118,6 +156,21 @@ public class CinemaClientTest implements FabricClientGameTest {
 			});
 			ctx.waitTicks(10);
 			ctx.takeScreenshot("cinema-3b-remote-wide");
+			ctx.runOnClient(mc -> ((RemoteScreen) mc.gui.screen()).showSettingsForTests());
+			ctx.waitTicks(10);
+			ctx.takeScreenshot("cinema-3c-remote-settings-wide");
+			ctx.runOnClient(mc -> {
+				mc.options.guiScale().set(scale);
+				mc.resizeGui();
+			});
+			ctx.waitTicks(10);
+			ctx.takeScreenshot("cinema-3d-remote-settings");
+			ctx.runOnClient(mc -> {
+				mc.options.guiScale().set(3); // a cramped remote: everything must still fit
+				mc.resizeGui();
+			});
+			ctx.waitTicks(10);
+			ctx.takeScreenshot("cinema-3e-remote-tiny");
 			ctx.runOnClient(mc -> {
 				mc.options.guiScale().set(scale);
 				mc.resizeGui();

@@ -13,7 +13,7 @@ import org.lwjgl.system.MemoryUtil;
 enum Icons {
 	HOME, SEARCH, SUBS, LIKED, LATER, HISTORY, QUEUE, PLAY,
 	PAUSE, STOP, NEXT, VOLUME, MUTE, AUTOPLAY, PLUS, USER,
-	CLOSE, TV, CHECK, DOWNLOAD;
+	CLOSE, TV, CHECK, DOWNLOAD, GEAR, REFRESH;
 
 	private static final int CELL = 32, COLS = 8;
 	private static Identifier atlas;

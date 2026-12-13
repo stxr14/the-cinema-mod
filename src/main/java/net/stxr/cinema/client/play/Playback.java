@@ -44,6 +44,9 @@ import org.lwjgl.system.MemoryUtil;
  * picture goes up when the sound reaching the speakers gets to it, so they can't drift apart. If streaming fails, the
  * video is downloaded first and played from the file.
  * <p>
+ * Pausing only holds the sound card: ffmpeg waits where it is, so playing again is instant. Seeking (and changing the
+ * quality) starts ffmpeg again from the new spot.
+ * <p>
  * Made and driven on the client thread; textures are filled on the render thread (the same thread in 26.4).
  */
 public final class Playback {
@@ -63,25 +66,38 @@ public final class Playback {
 	private int volume = 80;
 	private boolean wantPaused, gamePaused;
 	private double holdAt;
+	/** The position and pause the screen's state had when last acted on, and positions this PC saved itself. */
+	private double appliedPosition = -1;
+	private boolean appliedPaused;
+	private final double[] saved = new double[4];
+	private int savedNext;
 
 	private VideoTexture tex;
 	private Identifier texId;
 	private int pw, ph;
-	private volatile ByteBuffer latest;
-	private volatile int pictures;
+	private volatile Frames pictures;
 	private int drawn;
+	private double outFps;
+	private int shownThisSecond, shownFps;
+	private long secondStart;
+	private volatile int dropped;
 
 	private VideoTexture cardTex;
 	private Identifier cardId;
 	private volatile BufferedImage cardImg;
+	private volatile BufferedImage thumb;
 	private BufferedImage cardShown;
 	private volatile boolean cardPainting;
 	private long cardPainted;
+	private String cardKey = "";
 
 	private Process video, audio, downloader;
 	private volatile int run;
 	private volatile boolean running;
-	private double startedAt;
+	/** Paused without stopping ffmpeg (see the class comment). */
+	private volatile boolean held;
+	private volatile long heldSince, heldNanos;
+	private volatile double startedAt;
 	private volatile long startedWhen, firstPictureWhen;
 	private volatile SourceDataLine speaker;
 	private volatile boolean silent, ended, closed;
@@ -103,7 +119,7 @@ public final class Playback {
 		if (!geometry.equals(screen)) {
 			boolean shape = geometry.w() * screen.h() != screen.w() * geometry.h();
 			screen = geometry;
-			if (shape && running) start(clock()); // the screen's shape changed: re-fit the picture
+			if (shape && running) start(clock(), held); // the screen's shape changed: re-fit the picture
 		}
 		if (s.revision == applied && s.videoId.equals(videoId)) return;
 		applied = s.revision;
@@ -117,10 +133,32 @@ public final class Playback {
 			open(s.videoId, s.position, s.paused);
 			return;
 		}
+		// Only a new position or pause matters here: the volume, queue and autoplay need nothing restarted.
+		boolean moved = s.position != appliedPosition && !savedHere(s.position);
+		if (!moved && s.paused == appliedPaused) return;
+		appliedPosition = s.position;
+		appliedPaused = s.paused;
 		wantPaused = s.paused;
-		holdAt = s.position;
-		if (s.paused) stop();
-		else if (playable() && !gamePaused) start(s.position);
+		double at = clock();
+		boolean seek = moved && Math.abs(s.position - at) > 0.75;
+		if (!playable()) {
+			if (seek) holdAt = s.position;
+			return;
+		}
+		boolean hold = s.paused || gamePaused;
+		if (seek || !running) start(seek ? s.position : at, hold); // a paused seek shows the picture at the new spot
+		else if (hold) hold();
+		else resume();
+	}
+
+	/** Playbacks saves where the video got to now and then: those saves come back in the state, and aren't seeks. */
+	public void markSaved(double position) {
+		saved[savedNext++ % saved.length] = position;
+	}
+
+	private boolean savedHere(double position) {
+		for (double d : saved) if (d == position && d != 0) return true;
+		return false;
 	}
 
 	private boolean playable() {
@@ -135,8 +173,15 @@ public final class Playback {
 		fallbackTried = false;
 		holdAt = from;
 		wantPaused = paused;
+		appliedPosition = from;
+		appliedPaused = paused;
 		drawn = 0;
 		progress = 0;
+		thumb = null;
+		String forThumb = id;
+		net.stxr.cinema.client.ui.Thumbs.picture(id).thenAccept(img -> {
+			if (forThumb.equals(videoId)) thumb = img;
+		});
 		if (!Login.signedIn()) {
 			error = "Sign in to YouTube first: type /tv signin";
 			return;
@@ -154,7 +199,7 @@ public final class Playback {
 			title = st.video().title();
 			ClientControl.describe(anchor, st.video());
 			status = "Starting...";
-			if (!wantPaused && !gamePaused) start(holdAt);
+			start(holdAt, wantPaused || gamePaused); // paused: shows the picture where it stopped, ready to go on
 		}));
 	}
 
@@ -164,11 +209,22 @@ public final class Playback {
 		SourceDataLine line = speaker;
 		if (line != null) return startedAt + line.getMicrosecondPosition() / 1e6;
 		long first = firstPictureWhen;
-		return silent && first != 0 ? startedAt + (System.nanoTime() - first) / 1e9 : startedAt;
+		if (!silent || first == 0) return startedAt;
+		long now = held ? Math.max(heldSince, first) : System.nanoTime();
+		return startedAt + Math.max(0, now - first - heldNanos) / 1e9;
 	}
 
+	/** Moving right now (not paused, not stopped). */
 	public boolean playing() {
-		return running;
+		return running && !held;
+	}
+
+	/** What's on the screen, for the remote: "1920 x 1080 at 60 fps from 1080p60, showing 59 a second". */
+	public String stats() {
+		if (!running || drawn == 0) return "";
+		YouTube.Stream s = stream;
+		String from = s == null ? "" : " from " + s.height() + "p" + Math.round(s.fps());
+		return pw + " x " + ph + " at " + Math.round(outFps) + " fps" + from + (held ? "" : ", showing " + shownFps + " a second");
 	}
 
 	public String videoId() {
@@ -217,13 +273,14 @@ public final class Playback {
 		pw = w;
 		ph = h;
 		if (tex == null) {
-			tex = new VideoTexture(pw, ph);
+			tex = new VideoTexture(pw, ph, false);
 			texId = CinemaMod.id("screen/" + number + "_" + pw + "x" + ph);
 			tex.register(texId);
 		}
 	}
 
-	private void start(double from) {
+	/** Starts ffmpeg from a spot. With {@code hold} it shows the first picture there and waits. */
+	private void start(double from, boolean hold) {
 		stop();
 		YouTube.Stream s = stream;
 		Path f = file;
@@ -236,6 +293,9 @@ public final class Playback {
 			fit();
 			boolean live = s != null && s.live();
 			double fps = Math.min(s == null ? 30 : Math.max(5, s.fps()), refresh());
+			if (Settings.fps() > 0) fps = Math.min(fps, Settings.fps());
+			outFps = fps;
+			double rateFps = fps;
 			String videoIn = f != null ? f.toString() : s.videoUrl() != null ? s.videoUrl() : s.audioUrl();
 			String audioIn = f != null ? f.toString() : s.audioUrl() != null ? s.audioUrl() : s.videoUrl();
 			String rate = String.format(Locale.ROOT, "%.4f", fps);
@@ -250,15 +310,22 @@ public final class Playback {
 			video = vp;
 			audio = ap;
 			startedAt = from;
+			holdAt = from;
 			startedWhen = System.nanoTime();
 			firstPictureWhen = 0;
 			speaker = null;
 			silent = false;
 			ended = false;
 			frames = 0;
+			dropped = 0;
+			held = hold;
+			heldSince = startedWhen;
+			heldNanos = 0;
 			running = true;
 			int mine = ++run;
-			thread("Cinema picture", () -> showPictures(vp, fps, mine));
+			Frames fr = new Frames(pw * ph * 4);
+			pictures = fr;
+			thread("Cinema picture", () -> showPictures(vp, rateFps, mine, fr));
 			thread("Cinema sound", () -> playSound(ap, mine));
 		} catch (IOException | RuntimeException e) {
 			CinemaMod.LOG.warn("Couldn't play {}", videoId, e);
@@ -305,31 +372,34 @@ public final class Playback {
 	}
 
 	/** Reads pictures as fast as ffmpeg makes them and puts each one up when the sound reaches it. */
-	private void showPictures(Process p, double fps, int mine) {
-		int size = pw * ph * 4;
-		ByteBuffer a = MemoryUtil.memAlloc(size), b = MemoryUtil.memAlloc(size);
+	private void showPictures(Process p, double fps, int mine, Frames fr) {
 		try (ReadableByteChannel in = Channels.newChannel(p.getInputStream())) {
-			ByteBuffer into = a;
+			ByteBuffer into = fr.back();
 			for (long n = 0; run == mine; n++) {
 				into.clear();
 				while (into.hasRemaining()) if (in.read(into) < 0) return;
 				double due = startedAt + n / fps;
-				if (clock() - due > 1.5 / fps && n > 0) continue; // behind: skip rather than fall further back
-				while (run == mine && clock() < due) LockSupport.parkNanos(500_000);
-				if (n == 0 && run == mine) firstPictureWhen = System.nanoTime(); // the sound starts now (see playSound)
-				latest = into;
-				pictures++;
+				if (n > 0 && clock() - due > 1.5 / fps) { // behind: skip rather than fall further back
+					dropped++;
+					continue;
+				}
+				while (run == mine) {
+					double wait = due - clock();
+					if (wait <= 0) break;
+					LockSupport.parkNanos((long) Math.min(wait * 1e9, 2_000_000));
+				}
+				if (run != mine) return;
+				if (n == 0) firstPictureWhen = System.nanoTime(); // the sound starts now (see playSound)
+				into = fr.publish(into);
 				frames++;
-				into = into == a ? b : a;
 			}
 		} catch (IOException ignored) {
 			// stopped
 		} finally {
 			if (run == mine && silent && frames > 0) ended = true;
 			Minecraft.getInstance().execute(() -> {
-				if (latest == a || latest == b) latest = null;
-				MemoryUtil.memFree(a);
-				MemoryUtil.memFree(b);
+				if (pictures == fr) pictures = null;
+				fr.free();
 			});
 		}
 	}
@@ -350,8 +420,8 @@ public final class Playback {
 			long waitFrom = System.nanoTime();
 			while (run == mine && firstPictureWhen == 0 && System.nanoTime() - waitFrom < 20_000_000_000L) LockSupport.parkNanos(2_000_000);
 			if (run != mine) return;
-			line.start();
 			speaker = line;
+			boolean on = false;
 			while (n > 0 && run == mine) {
 				float l1 = ll, r1 = rl, l2 = lr, r2 = rr;
 				for (int i = 0; i + 3 < n; i += 4) {
@@ -363,9 +433,22 @@ public final class Playback {
 					buf[i + 2] = (byte) or;
 					buf[i + 3] = (byte) (or >> 8);
 				}
-				line.write(buf, 0, n - n % 4);
+				// Held (paused): the line stops where it is and ffmpeg waits behind it. A write cut short by the pause
+				// carries on from where it stopped.
+				for (int off = 0, len = n - n % 4; off < len && run == mine;) {
+					if (held) {
+						if (on) line.stop();
+						on = false;
+						LockSupport.parkNanos(3_000_000);
+						continue;
+					}
+					if (!on) line.start();
+					on = true;
+					off += line.write(buf, off, len - off);
+				}
 				n = in.readNBytes(buf, 0, buf.length);
 			}
+			while (held && run == mine) LockSupport.parkNanos(5_000_000);
 			if (run == mine) {
 				line.drain();
 				natural = true;
@@ -381,10 +464,52 @@ public final class Playback {
 		}
 	}
 
+	/** Pauses without stopping ffmpeg. */
+	private void hold() {
+		if (!running || held) return;
+		heldSince = System.nanoTime();
+		held = true;
+		SourceDataLine l = speaker;
+		if (l != null) l.stop();
+		holdAt = clock();
+	}
+
+	/** Plays on after {@link #hold()}: instant, unless it was held so long that YouTube may have let go. */
+	private void resume() {
+		if (!running) {
+			if (playable()) start(holdAt, false);
+			return;
+		}
+		if (!held) return;
+		long now = System.nanoTime();
+		if (now - heldSince > 10 * 60_000_000_000L) {
+			start(clock(), false);
+			return;
+		}
+		long first = firstPictureWhen;
+		if (first != 0) heldNanos += now - Math.max(heldSince, first);
+		held = false;
+		SourceDataLine l = speaker;
+		if (l != null) l.start();
+	}
+
+	/** Starts again at the same spot with the current quality and frame rate settings. */
+	public void reload() {
+		if (videoId.isEmpty()) return;
+		double at = clock();
+		boolean paused = wantPaused;
+		String id = videoId;
+		videoId = "";
+		open(id, at, paused);
+	}
+
 	private void stop() {
 		if (running) holdAt = clock();
 		running = false;
+		held = false;
 		run++;
+		SourceDataLine l = speaker;
+		if (l != null) l.flush(); // a write waiting on a full line returns now
 		speaker = null;
 		for (Process p : new Process[] { video, audio }) if (p != null) p.destroyForcibly();
 		video = audio = null;
@@ -405,13 +530,13 @@ public final class Playback {
 	public boolean tick(Minecraft mc, boolean paused) {
 		if (paused != gamePaused) {
 			gamePaused = paused;
-			if (paused) stop();
-			else if (!wantPaused && playable() && error == null) start(holdAt);
+			if (paused) hold();
+			else if (!wantPaused && playable() && error == null) resume();
 		}
 		hear(mc);
 		paintCard();
 		// Streaming gave nothing for a while: download the video instead (once).
-		if (running && frames == 0 && stream != null && file == null && !fallbackTried && System.nanoTime() - startedWhen > 25_000_000_000L) {
+		if (running && !held && frames == 0 && stream != null && file == null && !fallbackTried && System.nanoTime() - startedWhen > 25_000_000_000L) {
 			fallbackTried = true;
 			download();
 		}
@@ -470,11 +595,17 @@ public final class Playback {
 		return !videoId.isEmpty() && (error != null || drawn == 0);
 	}
 
+	/** The loading wheel's centre and radius on the card, as fractions of its width, height and height; null when none. */
+	public float[] wheel() {
+		if (!showsCard() || error != null || cardTex == null || cardShown == null) return null;
+		float[] w = Card.wheel(cardTex.width, cardTex.height);
+		return new float[] { w[0] / cardTex.width, w[1] / cardTex.height, w[2] / cardTex.height };
+	}
+
 	private void paintCard() {
 		if (!showsCard()) return;
 		long now = System.currentTimeMillis();
-		if (now - cardPainted < 80) return;
-		cardPainted = now;
+		if (now - cardPainted < 100) return;
 		int ch = 540, cw = (int) Math.min(1920, Math.round(ch * screen.w() / (double) screen.h())) & ~1;
 		if (cw < 300) {
 			cw = 540;
@@ -483,6 +614,7 @@ public final class Playback {
 		if (cardTex != null && (cardTex.width != cw || cardTex.height != ch)) {
 			Minecraft.getInstance().getTextureManager().release(cardId);
 			cardTex = null;
+			cardKey = "";
 		}
 		if (cardTex == null) {
 			cardTex = new VideoTexture(cw, ch);
@@ -490,17 +622,25 @@ public final class Playback {
 			cardTex.register(cardId);
 			cardShown = null;
 		}
-		if (!cardPainting) {
+		// painted again only when something on it changed: the wheel itself is drawn by ScreenRenderer every frame
+		String st = error == null && !Tools.status.isEmpty() ? Tools.status : status;
+		YouTube.Stream str = stream;
+		String channel = str == null ? "" : str.video().channel();
+		BufferedImage th = thumb;
+		double p = Math.round(progress * 100) / 100.0;
+		String key = cw + "x" + ch + "|" + title + "|" + channel + "|" + st + "|" + p + "|" + error + "|" + (th != null);
+		if (!cardPainting && !key.equals(cardKey)) {
 			cardPainting = true;
-			String st = error == null && !Tools.status.isEmpty() ? Tools.status : status;
+			cardKey = key;
+			cardPainted = now;
 			int w = cw, h = ch;
 			String t = title, e = error;
-			double p = progress;
 			YouTube.WORKER.execute(() -> {
 				try {
-					cardImg = Card.paint(w, h, t, st, p, e, System.currentTimeMillis());
+					cardImg = Card.paint(w, h, t, channel, st, p, e, th);
 				} catch (RuntimeException ex) {
 					CinemaMod.LOG.warn("Card failed", ex);
+					cardKey = "";
 				} finally {
 					cardPainting = false;
 				}
@@ -522,12 +662,22 @@ public final class Playback {
 	/** Render thread: the texture to draw on the screen right now, or null for none (the screen looks off). */
 	public Identifier texture() {
 		if (videoId.isEmpty()) return null;
-		ByteBuffer frame = latest;
-		int n = pictures;
-		if (error == null && tex != null && frame != null && n != drawn && frame.capacity() == pw * ph * 4) {
-			drawn = n;
-			MemoryUtil.memCopy(MemoryUtil.memAddress0(frame), tex.pixels().getPointer(), (long) pw * ph * 4);
-			tex.upload();
+		Frames fr = pictures;
+		ByteBuffer frame = fr == null ? null : fr.take();
+		if (frame != null) {
+			if (error == null && tex != null && fr.size == pw * ph * 4) {
+				frame.clear();
+				tex.upload(frame); // straight from ffmpeg's buffer to the graphics card
+				drawn++;
+				shownThisSecond++;
+			}
+			fr.done(frame);
+		}
+		long now = System.nanoTime();
+		if (now - secondStart >= 1_000_000_000L) {
+			shownFps = shownThisSecond;
+			shownThisSecond = 0;
+			secondStart = now;
 		}
 		if (showsCard()) return cardId;
 		return texId;
@@ -593,7 +743,7 @@ public final class Playback {
 					}
 					file = out;
 					progress = 0;
-					if (!wantPaused && !gamePaused) start(holdAt);
+					start(holdAt, wantPaused || gamePaused);
 				});
 			} catch (Exception e) {
 				CinemaMod.LOG.warn("Download failed", e);
@@ -629,7 +779,6 @@ public final class Playback {
 		if (cardTex != null) tm.release(cardId);
 		tex = null;
 		cardTex = null;
-		latest = null;
 		return at;
 	}
 }
